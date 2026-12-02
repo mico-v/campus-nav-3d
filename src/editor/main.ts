@@ -5,6 +5,15 @@ import { EditorStore } from './store.ts'
 import { Canvas2D, type MapBackdropConfig, type BackdropAlign } from './canvas2d.ts'
 import { FormPanel } from './form.ts'
 import { loadCampus, saveCampus, ApiUnavailableError } from './api.ts'
+import {
+  API_TOKEN_STORAGE_KEY,
+  apiToken,
+  apiTokenSource,
+  clearApiToken,
+  probeHealth,
+  setApiToken,
+  type ApiTokenSource,
+} from '../data/apiClient.ts'
 import { defaultLayerFlags, type LayerFlags, DEFAULT_GRID_SETTINGS, type EditorMode, type Selection, selectionKey } from './types.ts'
 import { IndoorPlanPanel } from './indoorPlanPanel.ts'
 import { CampusScene } from '../scene/CampusScene.ts'
@@ -77,6 +86,8 @@ async function boot(): Promise<void> {
     }
   }
 
+  const health = await probeHealth()
+  const writable = health?.writable === true
   const store = new EditorStore(data)
   const layers = defaultLayerFlags()
   // 本地固定底图：./export.png，不请求网络图源；比例固定，不随数据 bounds 变化。
@@ -92,6 +103,10 @@ async function boot(): Promise<void> {
       <div class="toolbar">
         <h1>校园地图编辑器</h1>
         <div class="group site-nav-group">${siteNavHtml('editor')}</div>
+        <div class="group token-group">
+          <button class="tool" id="btn-token-toggle" type="button" aria-expanded="false" aria-controls="token-row">写权限令牌</button>
+          <span class="token-state" id="token-state"></span>
+        </div>
         <div class="group">
           <button class="tool" id="btn-validate" title="检查全部数据；错误会显示在右下角并可点击定位">校验</button>
           <button class="tool primary" id="btn-save"${readOnly ? ' disabled' : ''}>保存</button>
@@ -150,6 +165,12 @@ async function boot(): Promise<void> {
           <button class="tool" id="btn-topdown">顶视图</button>
           <label class="lock-toggle"><input type="checkbox" id="three-edit" /> 3D 地面编辑</label>
         </div>
+        <div class="group token-row" id="token-row" hidden>
+          <input type="password" id="api-token-input" placeholder="写接口令牌（仅存本机）" autocomplete="off" spellcheck="false" />
+          <button class="tool" id="btn-token-save" type="button">保存令牌</button>
+          <button class="tool" id="btn-token-clear" type="button">清除</button>
+          <span class="token-tip">仅存本机 localStorage（<code>${API_TOKEN_STORAGE_KEY}</code>），不上传、不写日志；共同部署不需要填。</span>
+        </div>
       </div>
       <div class="workspace">
         <div class="canvas-host" id="canvas-host">
@@ -179,6 +200,12 @@ async function boot(): Promise<void> {
   const canvasHost = app.querySelector<HTMLDivElement>('#canvas-host')!
   const formHost = app.querySelector<HTMLDivElement>('#form-host')!
   const btnSave = app.querySelector<HTMLButtonElement>('#btn-save')!
+  const btnTokenToggle = app.querySelector<HTMLButtonElement>('#btn-token-toggle')!
+  const tokenRow = app.querySelector<HTMLDivElement>('#token-row')!
+  const tokenState = app.querySelector<HTMLSpanElement>('#token-state')!
+  const tokenInput = app.querySelector<HTMLInputElement>('#api-token-input')!
+  const btnTokenSave = app.querySelector<HTMLButtonElement>('#btn-token-save')!
+  const btnTokenClear = app.querySelector<HTMLButtonElement>('#btn-token-clear')!
   const btnExport = app.querySelector<HTMLButtonElement>('#btn-export')!
   const btnValidate = app.querySelector<HTMLButtonElement>('#btn-validate')!
   const btnUndo = app.querySelector<HTMLButtonElement>('#btn-undo')!
@@ -271,6 +298,46 @@ async function boot(): Promise<void> {
   ;[gridVisible, gridSnap, angleSnap].forEach((control) => control.addEventListener('change', updateGrid))
 
   let toastTimer = 0
+  function tokenStateLabel(source: ApiTokenSource): string {
+    if (source === 'runtime') return '已设置 · 来源：运行时'
+    if (source === 'build') return '已设置 · 来源：构建时'
+    return '未设置'
+  }
+
+  function refreshTokenState(): void {
+    const source = apiTokenSource()
+    tokenState.textContent = tokenStateLabel(source)
+    tokenState.dataset.source = source
+  }
+
+  btnTokenToggle.addEventListener('click', () => {
+    const open = tokenRow.hidden
+    tokenRow.hidden = !open
+    btnTokenToggle.setAttribute('aria-expanded', String(open))
+    if (open) tokenInput.focus()
+  })
+
+  btnTokenSave.addEventListener('click', () => {
+    const value = tokenInput.value.trim()
+    if (!value) {
+      showToast('令牌不能为空；要清除请点「清除」', 'err')
+      return
+    }
+    setApiToken(value)
+    tokenInput.value = ''
+    refreshTokenState()
+    showToast('令牌已保存到本机；刷新后仍生效', 'ok')
+  })
+
+  btnTokenClear.addEventListener('click', () => {
+    clearApiToken()
+    tokenInput.value = ''
+    refreshTokenState()
+    showToast(apiTokenSource() === 'build' ? '已清除运行时令牌，回落到构建时令牌' : '已清除运行时令牌', 'ok')
+  })
+
+  refreshTokenState()
+
   function showToast(message: string, kind: 'ok' | 'err'): void {
     toast.textContent = message
     toast.className = `toast show ${kind}`
@@ -538,7 +605,11 @@ async function boot(): Promise<void> {
     if (readOnly || !validateBeforeSave()) return
     btnSave.disabled = true
     try {
-      const result = await saveCampus(store.data)
+      if (!apiToken() && writable) {
+        showToast('未填令牌，服务端需要 API_TOKEN 才能保存；请展开「写权限令牌」填写', 'err')
+        return
+      }
+      const result = await saveCampus(store.data, writable)
       store.markSaved()
       showToast(`已保存${result.backupPath ? '（已备份）' : ''}`, 'ok')
     } catch (error) {

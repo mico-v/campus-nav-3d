@@ -125,6 +125,45 @@ button.tool.active {
   text-decoration: none;
 }
 
+.token-group {
+  flex-wrap: nowrap;
+}
+
+.token-state {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.token-state[data-source='runtime'],
+.token-state[data-source='build'] {
+  color: var(--ok);
+}
+
+.token-row {
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.token-row[hidden] { display: none; }
+
+#api-token-input {
+  width: 240px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 6px 9px;
+  font-size: 13px;
+}
+
+.token-tip {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.token-tip code { color: #7dd3fc; }
+
 .structure-search-group {
   position: relative;
 }

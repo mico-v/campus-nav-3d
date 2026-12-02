@@ -11,8 +11,35 @@
  */
 
 const RAW_BASE = (import.meta.env?.VITE_API_BASE as string | undefined) ?? ''
-/** 写操作令牌；只用于独立后端形态，同源 dev 不需要 */
-const RAW_TOKEN = (import.meta.env?.VITE_API_TOKEN as string | undefined) ?? ''
+/** 构建时注入的令牌；运行时保存值优先。每次读取以便测试可 stub env */
+function buildToken(): string {
+  return ((import.meta.env?.VITE_API_TOKEN as string | undefined) ?? '').trim()
+}
+
+/** 运行时令牌的 localStorage 键名。固定为 `campus-editor:api-token`，别在 UI 里散写字面量。 */
+export const API_TOKEN_STORAGE_KEY = 'campus-editor:api-token'
+
+export type ApiTokenSource = 'runtime' | 'build' | 'none'
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
+/** 运行时保存的令牌；坏值（非字符串/空串）一律按「没设置」处理，不抛异常 */
+function runtimeToken(): string {
+  const store = storage()
+  if (!store) return ''
+  try {
+    const raw = store.getItem(API_TOKEN_STORAGE_KEY)
+    return typeof raw === 'string' ? raw.trim() : ''
+  } catch {
+    return ''
+  }
+}
 
 /** 后端根地址，去尾斜杠；空串代表同源 */
 export function apiBase(): string {
@@ -24,8 +51,40 @@ export function isRemoteApi(): boolean {
   return apiBase() !== ''
 }
 
+/** 令牌解析顺序：运行时保存 > 构建时 env > 空 */
 export function apiToken(): string {
-  return RAW_TOKEN.trim()
+  return runtimeToken() || buildToken()
+}
+
+/** 当前令牌来源，供建模页状态展示 */
+export function apiTokenSource(): ApiTokenSource {
+  if (runtimeToken()) return 'runtime'
+  if (buildToken()) return 'build'
+  return 'none'
+}
+
+/** 保存运行时令牌；空值等同清除，避免往 localStorage 塞空串 */
+export function setApiToken(token: string): void {
+  const store = storage()
+  if (!store) return
+  const value = typeof token === 'string' ? token.trim() : ''
+  try {
+    if (value) store.setItem(API_TOKEN_STORAGE_KEY, value)
+    else store.removeItem(API_TOKEN_STORAGE_KEY)
+  } catch {
+    // 隐私模式 / 配额满：保存失败不致命，状态栏会在刷新后显示真实情况
+  }
+}
+
+/** 清除运行时令牌，回落到构建时 env */
+export function clearApiToken(): void {
+  const store = storage()
+  if (!store) return
+  try {
+    store.removeItem(API_TOKEN_STORAGE_KEY)
+  } catch {
+    // 同上
+  }
 }
 
 /** 拼一个 API 路径，处理同源与独立后端两种前缀 */
