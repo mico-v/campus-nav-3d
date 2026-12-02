@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { extname, join, normalize, resolve, sep } from 'node:path'
+import { cacheControlFor } from './cachePolicy.ts'
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -50,12 +51,13 @@ export function resolveAssetPath(requestPath: string, fallback = 'index.html'): 
   return trimmed
 }
 
-function sendFile(res: ServerResponse, path: string, size: number): void {
+function sendFile(res: ServerResponse, path: string, size: number, relative: string): void {
   const ext = extname(path).toLowerCase()
+  const contentType = MIME[ext] ?? 'application/octet-stream'
   res.writeHead(200, {
-    'content-type': MIME[ext] ?? 'application/octet-stream',
+    'content-type': contentType,
     'content-length': size,
-    'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+    'cache-control': cacheControlFor(relative, contentType),
   })
   createReadStream(path).pipe(res)
 }
@@ -82,7 +84,7 @@ export function createStaticHandler(options: StaticHandlerOptions) {
         // 没命中：SPA 回落
         const spaPath = join(root, fallback)
         stat(spaPath).then(
-          (info) => sendFile(res, spaPath, info.size),
+          (info) => sendFile(res, spaPath, info.size, fallback),
           () => {
             res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
             res.end('not found（dist/ 还没构建？先跑 npm run build）')
@@ -102,7 +104,7 @@ export function createStaticHandler(options: StaticHandlerOptions) {
             tryServe(index)
             return
           }
-          sendFile(res, candidate, info.size)
+          sendFile(res, candidate, info.size, relative || fallback)
         },
         () => tryServe(index + 1),
       )

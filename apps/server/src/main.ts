@@ -19,7 +19,8 @@ import { FilePackStore } from '../../../packages/campus-pack-store/src/index.ts'
 import { handleApiRequest } from '../../../packages/campus-pack-store/src/api.ts'
 import { createStaticHandler } from './static.ts'
 
-const repoRoot = resolve(import.meta.dirname, '../..')
+// 本文件在 apps/server/src/ 下，仓库根要往上三层（原来的 '../..' 落在 apps/，默认 dist 指错）
+const repoRoot = resolve(import.meta.dirname, '../../..')
 
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name]
