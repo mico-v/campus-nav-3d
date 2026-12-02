@@ -11,6 +11,7 @@
     "verify:nav": "node scripts/verify-nav.mjs",
     "preview": "vite preview",
     "start": "node --experimental-strip-types apps/server/src/main.ts",
+    "deploy:check": "node scripts/deploy-check.mjs",
     "test": "vitest run",
     "status": "node tools/project-status.mjs",
     "validate:pack": "node --experimental-strip-types packages/campus-cli/src/main.ts validate packs/usts-tianping"
