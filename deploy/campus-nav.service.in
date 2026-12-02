@@ -1,0 +1,36 @@
+[Unit]
+Description=campus-nav-3d 自托管服务（静态产物 + /api）
+Documentation=https://github.com/mico-v/campus-nav-3d/blob/main/deploy/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=campus
+Group=campus
+WorkingDirectory={{APP_DIR}}
+# 环境变量集中在 /etc/campus-nav.env（0600，属 root:root）：
+#   PORT=18083 HOST=127.0.0.1 DATA_DIR=/var/lib/campus-nav/data …
+EnvironmentFile=/etc/campus-nav.env
+ExecStart=/usr/bin/node --experimental-strip-types {{APP_DIR}}/apps/server/src/main.ts
+# Node 服务收到 SIGTERM 会自行收尾；stop 超时后由 systemd 补 SIGKILL
+KillSignal=SIGTERM
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=3
+# 反复崩溃时别无限重启把日志刷爆
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+# 收敛权限：只允许写 DATA_DIR 与 /tmp
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths={{DATA_DIR}}
+# 端口 <1024 时才需要
+AmbientCapabilities=
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

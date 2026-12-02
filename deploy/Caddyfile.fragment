@@ -1,0 +1,62 @@
+# map.mioc.cc 站块 —— 本机 Node 服务反代 + CDN 边缘缓存前置
+#
+# 用法：把本文件的内容并进 Caddyfile（或在 Caddyfile 里 `import /etc/caddy/sites/campus-nav.caddy`），
+#      把 MAP_DOMAIN / API_UPSTREAM 换成实际值后 `caddy validate --config /etc/caddy/Caddyfile`。
+#
+# 缓存口径必须与后端一致（tests/cache-policy.test.ts 守的就是这套）：
+#   assets/*   → 1 年 immutable（文件名带内容哈希）
+#   html       → no-cache（换版立刻生效）
+#   /api/*     → no-store，并透传后端 ETag，让 304 能走到浏览器
+#
+# 注意：Caddy 的 `header` 指令默认会**覆盖**后端响应头，所以 /api 的处理放在最前面，
+# 且不设 Cache-Control —— 让后端的 no-store / ETag / Vary 原样出去。
+
+(map_domain) {
+	@api path /api/*
+	handle @api {
+		# 跨域与条件请求的头部全由后端决定，这里只做反代与超时
+		reverse_proxy {{API_UPSTREAM}} {
+			header_up X-Real-IP {remote_host}
+			# 让后端/日志能看到真实请求域，而不是 127.0.0.1
+			header_up Host {host}
+			transport http {
+				read_timeout 30s
+				write_timeout 30s
+			}
+		}
+	}
+
+	handle {
+		root * {{APP_DIR}}/dist
+		encode zstd gzip
+
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+
+		@html path *.html /
+		header @html Cache-Control "no-cache"
+
+		@other not path /assets/* *.html /
+		header @other Cache-Control "public, max-age=300, must-revalidate"
+
+		# 前端是 SPA，404 回落到 index.html
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		# 证明确实经过边缘节点：验收脚本靠这个判断是否走了 CDN
+		-X-Powered-By
+		X-Served-By "campus-nav-edge"
+	}
+}
+
+{{MAP_DOMAIN}} {
+	import map_domain
+	log {
+		output file /var/log/caddy/{{MAP_DOMAIN}}.log {
+			roll_size 10MiB
+			roll_keep 5
+		}
+	}
+}
