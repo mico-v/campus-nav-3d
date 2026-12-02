@@ -14,6 +14,7 @@
  *  - `POST /api/campus`      → 同 PUT，body 里必须带 id
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { etagOf, ifNoneMatchHit, varyFor } from './cache.ts'
 import { PACK_ID_PATTERN, PackNotFoundError, PackValidationError, type PackStore } from './index.ts'
 
 export interface ApiHandlerOptions {
@@ -48,7 +49,6 @@ function corsHeaders(req: IncomingMessage, allowedOrigins: string[]): Record<str
   }
   if (typeof origin === 'string' && allowedOrigins.includes(origin)) {
     headers['access-control-allow-origin'] = origin
-    headers.vary = 'origin'
   }
   return headers
 }
@@ -102,13 +102,26 @@ export async function handleApiRequest(
 
   const method = (req.method ?? 'GET').toUpperCase()
   const headers = corsHeaders(req, options.corsOrigins ?? [])
-  const send = (result: ApiResult): void => {
+  const send = (result: ApiResult, init?: { conditional?: boolean }): void => {
     const payload = JSON.stringify(result.body ?? null)
-    res.writeHead(result.status, {
+    const etag = etagOf(payload)
+    const base: Record<string, string | number> = {
       'content-type': 'application/json; charset=utf-8',
+      // 读接口随鉴权变、跨域随 Origin 变：CDN 不能把带 token 的 200 缓存给匿名请求
+      vary: varyFor({ origins: options.corsOrigins ?? [], readsAuth: true }),
+      etag,
+      ...headers,
+    }
+    // GET + 200 才走条件请求；错误与写接口不缓存
+    if (init?.conditional && result.status === 200 && ifNoneMatchHit(req, etag)) {
+      res.writeHead(304, { ...base, 'cache-control': 'no-store' })
+      res.end()
+      return
+    }
+    res.writeHead(result.status, {
+      ...base,
       'content-length': Buffer.byteLength(payload),
       'cache-control': 'no-store',
-      ...headers,
     })
     res.end(payload)
   }
@@ -139,7 +152,7 @@ export async function handleApiRequest(
 
     // /api/packs
     if (segments[1] === 'packs' && method === 'GET') {
-      send({ status: 200, body: await options.store.list() })
+      send({ status: 200, body: await options.store.list() }, { conditional: true })
       return true
     }
 
@@ -170,7 +183,7 @@ export async function handleApiRequest(
         send({ status: 400, body: { error: `非法 pack id：${id}` } })
         return true
       }
-      send({ status: 200, body: await options.store.readCampus(id) })
+      send({ status: 200, body: await options.store.readCampus(id) }, { conditional: true })
       return true
     }
 
