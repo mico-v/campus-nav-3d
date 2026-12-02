@@ -12,10 +12,19 @@
  *  - `GET  /api/campus`      → 默认 pack 的 CampusData
  *  - `PUT  /api/campus/:id`  → 写盘（需 token，未配置则 503）
  *  - `POST /api/campus`      → 同 PUT，body 里必须带 id
+ *  - `POST /api/import`      → 全量回灌导出包（先全量校验，再落盘；需 token）
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { etagOf, ifNoneMatchHit, mergeVary, varyFor } from './cache.ts'
-import { PACK_ID_PATTERN, PackNotFoundError, PackValidationError, type PackStore } from './index.ts'
+import {
+  PACK_ID_PATTERN,
+  PackNotFoundError,
+  PackValidationError,
+  validateImportCampus,
+  validateImportMeta,
+  type PackStore,
+} from './index.ts'
+import type { CampusData } from '../../../src/data/campusData.ts'
 import { readRelease } from './build-info.ts'
 
 export interface ApiHandlerOptions {
@@ -52,6 +61,18 @@ export interface PackExportBody {
   exportedAt: string
   version: string
   packs: Record<string, PackExportEntry>
+}
+
+/** S13：导入响应。imported 是真正落盘的 id；skipped 是包里带 error 的条目（无数据可写）；failed 是不可写的条目与可读原因。 */
+export interface PackImportFailure {
+  id: string
+  reason: string
+}
+
+export interface PackImportBody {
+  imported: string[]
+  skipped: string[]
+  failed: PackImportFailure[]
 }
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024
@@ -150,6 +171,81 @@ export async function buildExport(options: ApiHandlerOptions): Promise<ApiResult
 /** 与 buildExport 同口径的 ETag，供条件请求复用，不受 exportedAt 影响。 */
 export function exportEtagOf(body: PackExportBody): string {
   return etagOf(JSON.stringify({ version: body.version, packs: body.packs }))
+}
+
+/**
+ * S13：构造导入响应。全程先校验所有 pack，再统一落盘：
+ * 任何一条不合法就整包 400 拒绝，一个字节都不写。
+ *
+ * 只新增/覆盖包里出现的 pack，绝不删除包里没有的 pack —— 导入是回灌不是同步，
+ * 备份里没出现的本地 pack 必须原样保留。
+ */
+export async function buildImport(options: ApiHandlerOptions, payload: unknown): Promise<ApiResult> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !('packs' in payload)) {
+    throw new PackValidationError('包格式不对：缺少 packs')
+  }
+  const packs = (payload as { packs: unknown }).packs
+  if (!packs || typeof packs !== 'object' || Array.isArray(packs)) {
+    throw new PackValidationError('包格式不对：packs 必须是对象')
+  }
+
+  const entries = Object.entries(packs as Record<string, unknown>)
+  const failures: PackImportFailure[] = []
+  const skipped: string[] = []
+  const pending: Array<{ id: string; meta?: Record<string, unknown>; campus?: CampusData; original: unknown }> = []
+
+  for (const [id, rawEntry] of entries) {
+    if (!PACK_ID_PATTERN.test(id)) {
+      failures.push({ id, reason: `非法 pack id：${id}` })
+      continue
+    }
+    if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) {
+      failures.push({ id, reason: `pack ${id} 的条目必须是 JSON 对象` })
+      continue
+    }
+    const entry = rawEntry as PackExportEntry
+    if (entry.error !== undefined && entry.meta === undefined && entry.campus === undefined) {
+      // 导出时该 pack 读失败，备份里只有 error，没有可回灌的数据；跳过而不是当成有效包覆盖。
+      skipped.push(id)
+      continue
+    }
+    try {
+      const meta = entry.meta
+      validateImportMeta(id, meta)
+      // 校验走归一化后的结果（与 writeCampus 同口径），但回灌必须保留导出时的原始字节，
+      // 否则 roadNetwork 的浮点平移会在 import→export 之间产生 1e-14 级漂移。
+      const campus = validateImportCampus(entry.campus)
+      pending.push({ id, meta, campus, original: entry.campus })
+    } catch (error) {
+      failures.push({ id, reason: `pack ${id}：${(error as Error).message}` })
+    }
+  }
+
+  if (failures.length) {
+    return {
+      status: 400,
+      body: {
+        error: '导入包校验失败，未写入任何 pack',
+        imported: [],
+        skipped,
+        failed: failures,
+      } satisfies PackImportBody & { error: string },
+    }
+  }
+
+  const imported: string[] = []
+  for (const { id, meta, campus, original } of pending) {
+    if (options.store.writePackSnapshot) {
+      // 导出包原样回灌：snapshot.json 优先被读回，保证再导出逐位一致。
+      await options.store.writePackSnapshot(id, meta!, original)
+    } else {
+      // 手写 PackStore mock 没有快照能力：退回常规写路径，语义一致但不承诺逐位一致。
+      await options.store.writeMeta(id, meta!)
+      await options.store.writeCampus(id, campus, (meta!.updatedAt as string | undefined) ?? undefined)
+    }
+    imported.push(id)
+  }
+  return { status: 200, body: { imported, skipped, failed: [] } satisfies PackImportBody }
 }
 
 export async function handleApiRequest(
@@ -255,6 +351,21 @@ export async function handleApiRequest(
         'cache-control': 'no-store',
       })
       res.end(payload)
+      return true
+    }
+
+    // S13 全量导入：POST /api/import，与 /api/export 同层（都在 campus 分支之前）。
+    // 鉴权与写接口一致：没配 token → 503，令牌错 → 401；publicRead:false 不另加规则。
+    if (segments[1] === 'import' && method === 'POST') {
+      if (!options.token) {
+        send({ status: 503, body: { error: '写接口未启用：服务端未配置 API_TOKEN' } })
+        return true
+      }
+      if (tokenOf(req) !== options.token) {
+        send({ status: 401, body: { error: 'token 无效' } })
+        return true
+      }
+      send(await buildImport(options, parseJsonBody(await readBody(req))))
       return true
     }
 

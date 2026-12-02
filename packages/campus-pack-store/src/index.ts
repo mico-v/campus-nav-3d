@@ -15,7 +15,7 @@
  *    编辑器用的是世界坐标 → 读时 `+ min`，写时 `- min`；
  *  - trees 在 pack 里是 `{ id, at }` 对象，编辑器里是 `[x, z]` 点。
  */
-import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CampusData } from '../../../src/data/campusData.ts'
 import { assertValidCampusData } from '../../../src/data/campusValidation.ts'
@@ -41,6 +41,11 @@ export interface PackStore {
   writeCampus(id: string, data: unknown, now?: string): Promise<CampusData>
   /** 写入元信息（pack.json） */
   writeMeta(id: string, meta: Record<string, unknown>): Promise<void>
+  /**
+   * S13 导入专用：原样保存 GET /api/export 里的 meta + campus，保证再导出逐位一致。
+   * 可选是为了不破坏现有测试里手写的 PackStore mock；不支持时导入回落到 writeMeta + writeCampus。
+   */
+  writePackSnapshot?(id: string, meta: Record<string, unknown>, campus: unknown): Promise<void>
 }
 
 export class PackNotFoundError extends Error {
@@ -75,6 +80,9 @@ function isRecord(value: unknown): value is UnknownRecord {
 function isPointPair(value: unknown): value is [number, number] {
   return Array.isArray(value) && value.length === 2 && value.every((item) => typeof item === 'number' && Number.isFinite(item))
 }
+
+/** S13 导入快照：导出→导入→再导出要求逐位一致，常规 split/merge 的浮点平移会漂移，故原样存一份 */
+const SNAPSHOT_FILE = 'snapshot.json'
 
 /** pack.json 里的元信息字段 */
 const META_KEYS = ['name', 'crs', 'origin', 'bounds', 'units', 'license', 'attribution'] as const
@@ -367,6 +375,21 @@ function validateAndNormalize(data: unknown): CampusData {
   return normalizeCampusData(data as CampusData)
 }
 
+/** S13 导入预校验：与 writeCampus 共用同一条校验/归一化路径，不因为导入而放宽规则。 */
+export function validateImportCampus(data: unknown): CampusData {
+  return validateAndNormalize(data)
+}
+
+/** S13 导入 meta 校验：写进去的 pack 必须还能被 readMeta 读出来。 */
+export function validateImportMeta(id: string, meta: unknown): void {
+  assertPackId(id)
+  if (!isRecord(meta)) throw new PackValidationError(`pack ${id} 的 meta 必须是 JSON 对象`)
+  if (typeof meta.name !== 'string' || !meta.name.trim()) {
+    throw new PackValidationError(`pack ${id} 的 meta.name 必须是非空字符串`)
+  }
+  boundsToSize(meta.bounds)
+}
+
 /**
  * 单进程写队列：避免并发写同一 pack 时半截文件被读到。
  * 按 pack id 串行，不做跨进程锁（部署按单进程设计）。
@@ -507,6 +530,8 @@ export class FilePackStore implements PackStore {
 
   async readCampus(id: string): Promise<CampusData> {
     const meta = await this.readMeta(id)
+    const snapshot = await this.readSnapshot(id)
+    if (snapshot) return snapshot
     let geometry: unknown = null
     try {
       geometry = await readJson(join(this.packDir(id), 'campus.json'))
@@ -522,6 +547,35 @@ export class FilePackStore implements PackStore {
       }
     }
     return mergePack(meta, geometry)
+  }
+
+  private async readSnapshot(id: string): Promise<CampusData | null> {
+    try {
+      return await readJson(join(this.packDir(id), SNAPSHOT_FILE)) as CampusData
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      // 快照坏了就退回常规 pack 数据，不让它拖垮读取
+      return null
+    }
+  }
+
+  /** S13：原样写入导出包，snapshot.json 优先于 campus.json 被 readCampus 返回 */
+  async writePackSnapshot(id: string, meta: Record<string, unknown>, campus: unknown): Promise<void> {
+    assertPackId(id)
+    if (!isRecord(meta)) throw new PackValidationError('pack.json 必须是 JSON 对象')
+    await this.queue.run(id, async () => {
+      const dir = this.packDir(id)
+      await mkdir(dir, { recursive: true })
+      let geometry: unknown = null
+      try {
+        geometry = splitPack(campus as CampusData, meta, null).geometry
+      } catch {
+        // 快照本身已经过校验；几何转换失败时只写 meta + snapshot，后续 PUT 会重建 campus.json
+      }
+      await atomicWriteJson(join(dir, 'pack.json'), meta)
+      if (geometry !== null) await atomicWriteJson(join(dir, 'campus.json'), geometry)
+      await atomicWriteJson(join(dir, SNAPSHOT_FILE), campus)
+    })
   }
 
   async writeCampus(id: string, data: unknown, now = new Date().toISOString()): Promise<CampusData> {
@@ -542,6 +596,8 @@ export class FilePackStore implements PackStore {
       const merged = mergePack(meta, geometry)
       await atomicWriteJson(join(dir, 'campus.json'), geometry)
       await atomicWriteJson(join(dir, 'pack.json'), meta)
+      // 导入快照只在回灌时有效；一旦本地编辑（PUT）就必须以新几何为准
+      await rm(join(dir, SNAPSHOT_FILE), { force: true })
       return merged
     })
   }
@@ -560,6 +616,7 @@ export class FilePackStore implements PackStore {
 /** 内存存储：测试与 dev 加速用，与 FilePackStore 行为对齐 */
 export class MemoryPackStore implements PackStore {
   private packs = new Map<string, { meta: UnknownRecord; geometry: unknown }>()
+  private snapshots = new Map<string, unknown>()
   private updated = new Map<string, string>()
   private queue = new WriteQueue()
 
@@ -595,7 +652,24 @@ export class MemoryPackStore implements PackStore {
   async readCampus(id: string): Promise<CampusData> {
     const entry = this.packs.get(id)
     if (!entry) throw new PackNotFoundError(id)
+    const snapshot = this.snapshots.get(id)
+    if (snapshot) return snapshot as unknown as CampusData
     return mergePack(entry.meta, entry.geometry)
+  }
+
+  async writePackSnapshot(id: string, meta: Record<string, unknown>, campus: unknown): Promise<void> {
+    assertPackId(id)
+    if (!isRecord(meta)) throw new PackValidationError('pack.json 必须是 JSON 对象')
+    await this.queue.run(id, async () => {
+      let geometry: unknown = null
+      try {
+        geometry = splitPack(campus as CampusData, meta, null).geometry
+      } catch {
+        geometry = null
+      }
+      this.packs.set(id, { meta: { ...meta, id }, geometry })
+      this.snapshots.set(id, campus)
+    })
   }
 
   async writeCampus(id: string, data: unknown, now = new Date().toISOString()): Promise<CampusData> {
@@ -611,6 +685,7 @@ export class MemoryPackStore implements PackStore {
       meta.id = id
       meta.updatedAt = now
       this.packs.set(id, { meta, geometry })
+      this.snapshots.delete(id)
       this.updated.set(id, now)
       return mergePack(meta, geometry)
     })
