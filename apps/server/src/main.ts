@@ -18,16 +18,10 @@ import { resolve } from 'node:path'
 import { FilePackStore } from '../../../packages/campus-pack-store/src/index.ts'
 import { handleApiRequest } from '../../../packages/campus-pack-store/src/api.ts'
 import { createStaticHandler } from './static.ts'
+import { readServerEnv } from './env.ts'
 
 // 本文件在 apps/server/src/ 下，仓库根要往上三层（原来的 '../..' 落在 apps/，默认 dist 指错）
 const repoRoot = resolve(import.meta.dirname, '../../..')
-
-function envInt(name: string, fallback: number): number {
-  const raw = process.env[name]
-  if (!raw) return fallback
-  const value = Number.parseInt(raw, 10)
-  return Number.isFinite(value) ? value : fallback
-}
 
 /** 启动服务（测试里也用它，方便起在随机端口） */
 export async function startServer(options: {
@@ -40,12 +34,19 @@ export async function startServer(options: {
   publicRead?: boolean
   corsOrigins?: string[]
 } = {}) {
-  const dataDir = options.dataDir ?? resolve(repoRoot, process.env.DATA_DIR ?? 'data')
-  const seedDir = options.seedDir ?? resolve(process.cwd(), process.env.SEED_DIR ?? 'packs')
-  const distDir = options.distDir ?? resolve(repoRoot, 'dist')
+  const env = readServerEnv()
+  const dataDir = options.dataDir ?? resolve(repoRoot, env.dataDir)
+  const seedDir = options.seedDir ?? resolve(repoRoot, env.seedDir)
+  const distDir = options.distDir ?? resolve(repoRoot, env.distDir)
 
   const store = new FilePackStore({ dataDir, seedDirs: [seedDir] })
-  await store.ensureDataDir()
+  try {
+    await store.ensureDataDir()
+  } catch (error) {
+    // 部署最常见的翻车：目录存在但 campus 用户不可写。别让它在第一次 PUT 时才以 500 冒出来。
+    console.error(`[campus-server] DATA_DIR 不可用：${dataDir}（${(error as Error).message}）`)
+    process.exit(1)
+  }
   const imported = await store.seed()
 
   const staticHandler = createStaticHandler({ distDir })
@@ -53,14 +54,12 @@ export async function startServer(options: {
   const server = createServer((req, res) => {
     handleApiRequest(req, res, {
       store,
-      token: options.token ?? process.env.API_TOKEN ?? undefined,
+      token: options.token ?? env.token,
       storage: 'file',
       defaultPackId: 'usts-tianping',
       version: '0.1.0',
-      publicRead: options.publicRead ?? process.env.PUBLIC_READ !== '0',
-      corsOrigins:
-        options.corsOrigins ??
-        (process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',').map((item) => item.trim()).filter(Boolean) : []),
+      publicRead: options.publicRead ?? env.publicRead,
+      corsOrigins: options.corsOrigins ?? env.corsOrigins,
     })
       .then((handled) => {
         if (!handled) staticHandler(req, res)
@@ -72,8 +71,8 @@ export async function startServer(options: {
       })
   })
 
-  const port = options.port ?? envInt('PORT', 8080)
-  const host = options.host ?? process.env.HOST ?? '0.0.0.0'
+  const port = options.port ?? env.port
+  const host = options.host ?? env.host
 
   await new Promise<void>((done, fail) => {
     server.once('error', fail)
