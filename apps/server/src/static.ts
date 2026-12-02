@@ -7,6 +7,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { cacheControlFor } from './cachePolicy.ts'
+import { readBuildInfo } from '../../../packages/campus-pack-store/src/build-info.ts'
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -51,20 +52,39 @@ export function resolveAssetPath(requestPath: string, fallback = 'index.html'): 
   return trimmed
 }
 
-function sendFile(res: ServerResponse, path: string, size: number, relative: string): void {
+function sendFile(
+  res: ServerResponse,
+  path: string,
+  size: number,
+  relative: string,
+  releaseCommit?: string,
+): void {
   const ext = extname(path).toLowerCase()
   const contentType = MIME[ext] ?? 'application/octet-stream'
-  res.writeHead(200, {
+  const headers: Record<string, string | number> = {
     'content-type': contentType,
     'content-length': size,
     'cache-control': cacheControlFor(relative, contentType),
-  })
+  }
+  if (releaseCommit) headers['x-release-commit'] = releaseCommit
+  const isHead = (res.req?.method ?? 'GET').toUpperCase() === 'HEAD'
+  if (isHead) delete headers['content-length']
+  res.writeHead(200, headers)
+  if (isHead) {
+    res.end()
+    return
+  }
   createReadStream(path).pipe(res)
 }
 
 export function createStaticHandler(options: StaticHandlerOptions) {
   const root = resolve(options.distDir)
   const fallback = options.spaFallback ?? 'index.html'
+  let releaseCommit: string | undefined
+  // 构建清单读一次；老产物没有清单时不加头，不影响静态托管。
+  void readBuildInfo(root).then((info) => {
+    releaseCommit = info?.commit
+  })
 
   return (req: IncomingMessage, res: ServerResponse): void => {
     if ((req.method ?? 'GET').toUpperCase() !== 'GET' && (req.method ?? 'GET').toUpperCase() !== 'HEAD') {
@@ -84,7 +104,7 @@ export function createStaticHandler(options: StaticHandlerOptions) {
         // 没命中：SPA 回落
         const spaPath = join(root, fallback)
         stat(spaPath).then(
-          (info) => sendFile(res, spaPath, info.size, fallback),
+          (info) => sendFile(res, spaPath, info.size, fallback, releaseCommit),
           () => {
             res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
             res.end('not found（dist/ 还没构建？先跑 npm run build）')
@@ -104,7 +124,7 @@ export function createStaticHandler(options: StaticHandlerOptions) {
             tryServe(index)
             return
           }
-          sendFile(res, candidate, info.size, relative || fallback)
+          sendFile(res, candidate, info.size, relative || fallback, releaseCommit)
         },
         () => tryServe(index + 1),
       )

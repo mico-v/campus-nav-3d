@@ -1,3 +1,5 @@
+import { fetchReleaseInfo } from '../data/release.ts'
+
 type Theme = 'light' | 'dark'
 
 const STORAGE_KEY = 'campusnav-theme'
@@ -53,6 +55,16 @@ const initPrintButton = (): void => {
   document.querySelector<HTMLButtonElement>('#print-btn')?.addEventListener('click', () => window.print())
 }
 
+const initReleaseBadge = async (): Promise<void> => {
+  const el = document.querySelector<HTMLElement>('#release-badge')
+  if (!el) return
+  const info = await fetchReleaseInfo()
+  if (!info) return
+  const parts = [info.commit, info.source, info.buildTime ?? ''].filter(Boolean)
+  el.textContent = `构建 ${parts.join(' · ')}`
+  el.removeAttribute('hidden')
+}
+
 const initTocSpy = (): void => {
   const links = [...document.querySelectorAll<HTMLAnchorElement>('.toc a[href^="#"]')]
   if (!links.length) return
@@ -82,3 +94,5 @@ initThemeToggle()
 initYear()
 initPrintButton()
 initTocSpy()
+
+void initReleaseBadge()

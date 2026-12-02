@@ -60,6 +60,7 @@ export async function startServer(options: {
       version: '0.1.0',
       publicRead: options.publicRead ?? env.publicRead,
       corsOrigins: options.corsOrigins ?? env.corsOrigins,
+      distDir,
     })
       .then((handled) => {
         if (!handled) staticHandler(req, res)

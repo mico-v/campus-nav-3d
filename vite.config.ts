@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import { resolve } from 'node:path'
 import { campusApiPlugin } from './vite-plugin-campus-api.ts'
+import { writeBuildInfo } from './scripts/write-build-info.mjs'
 
 export default defineConfig({
   base: './',
@@ -8,7 +9,17 @@ export default defineConfig({
     host: true, // 监听所有网卡，允许局域网/其他设备通过 IP 访问
     port: 5173,
   },
-  plugins: [campusApiPlugin()],
+  plugins: [
+    campusApiPlugin(),
+    {
+      name: 'write-build-info',
+      // Vite 会先清空 outDir，必须在产物写完后生成，不能放 prebuild。
+      writeBundle(options) {
+        if (!options.dir) return
+        return writeBuildInfo({ outDir: options.dir })
+      },
+    },
+  ],
   build: {
     rolldownOptions: {
       input: {

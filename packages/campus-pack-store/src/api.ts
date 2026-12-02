@@ -16,6 +16,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { etagOf, ifNoneMatchHit, mergeVary, varyFor } from './cache.ts'
 import { PACK_ID_PATTERN, PackNotFoundError, PackValidationError, type PackStore } from './index.ts'
+import { readRelease } from './build-info.ts'
 
 export interface ApiHandlerOptions {
   store: PackStore
@@ -31,6 +32,8 @@ export interface ApiHandlerOptions {
   publicRead?: boolean
   /** 允许跨域的前端来源白名单（独立后端形态） */
   corsOrigins?: string[]
+  /** 静态产物目录，用于 /api/health 的 release 字段；不配则不暴露构建信息 */
+  distDir?: string
 }
 
 export interface ApiResult {
@@ -219,6 +222,7 @@ export async function handleApiRequest(
           uptime: Math.round((now() - PROCESS_STARTED_AT) / 1000),
           storage: options.storage ?? 'unknown',
           writable: Boolean(options.token),
+          ...(options.distDir ? { release: await readRelease(options.distDir) } : {}),
         },
       })
       return true
