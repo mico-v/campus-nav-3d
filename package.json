@@ -9,6 +9,7 @@
     "verify:ui": "node scripts/verify-ui.mjs",
     "verify:sheet": "node scripts/verify-sheet.mjs",
     "verify:nav": "node scripts/verify-nav.mjs",
+    "backup": "node scripts/backup.mjs",
     "preview": "vite preview",
     "start": "node --experimental-strip-types apps/server/src/main.ts",
     "deploy:check": "node scripts/deploy-check.mjs",

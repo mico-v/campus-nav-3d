@@ -38,6 +38,19 @@ export interface ApiResult {
   body: unknown
 }
 
+/** S9：全量导出。单 pack 读失败只体现在自己的 error 字段里。 */
+export interface PackExportEntry {
+  meta?: Record<string, unknown>
+  campus?: Record<string, unknown>
+  error?: string
+}
+
+export interface PackExportBody {
+  exportedAt: string
+  version: string
+  packs: Record<string, PackExportEntry>
+}
+
 const MAX_BODY_BYTES = 32 * 1024 * 1024
 
 function corsHeaders(req: IncomingMessage, allowedOrigins: string[]): Record<string, string> {
@@ -94,6 +107,47 @@ function splitPath(url: string): string[] {
  */
 /** 进程启动时刻，用于 /api/health 的 uptime（运行秒数） */
 export const PROCESS_STARTED_AT = Date.now()
+
+function readAuth(req: IncomingMessage, options: ApiHandlerOptions): boolean {
+  if (options.publicRead !== false) return true
+  if (!options.token) return false
+  const raw = req.headers['x-api-token']
+  const token = typeof raw === 'string' ? raw.trim() : tokenOf(req)
+  return token === options.token
+}
+
+/**
+ * 构造导出响应。ETag 只覆盖 version + packs，不含 exportedAt（时间戳每次都不同），
+ * 这样内容没变时 If-None-Match 仍然能命中 304；用现有 cache.ts 的弱 ETag 口径。
+ */
+export async function buildExport(options: ApiHandlerOptions): Promise<ApiResult> {
+  const summaries = await options.store.list()
+  const packs: Record<string, PackExportEntry> = {}
+  for (const summary of summaries) {
+    try {
+      const [meta, campus] = await Promise.all([
+        options.store.readMeta(summary.id),
+        options.store.readCampus(summary.id),
+      ])
+      packs[summary.id] = { meta, campus: campus as unknown as Record<string, unknown> }
+    } catch (error) {
+      packs[summary.id] = { error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  return {
+    status: 200,
+    body: {
+      exportedAt: new Date().toISOString(),
+      version: options.version ?? '0.0.0',
+      packs,
+    } satisfies PackExportBody,
+  }
+}
+
+/** 与 buildExport 同口径的 ETag，供条件请求复用，不受 exportedAt 影响。 */
+export function exportEtagOf(body: PackExportBody): string {
+  return etagOf(JSON.stringify({ version: body.version, packs: body.packs }))
+}
 
 export async function handleApiRequest(
   req: IncomingMessage,
@@ -176,6 +230,30 @@ export async function handleApiRequest(
       return true
     }
 
+    // S9 全量导出：GET /api/export，鉴权口径与读接口一致
+    if (segments[1] === 'export' && method === 'GET') {
+      if (!readAuth(req, options)) {
+        send({ status: 401, body: { error: options.token ? 'token 无效' : '只读接口已关闭：服务端未配置 API_TOKEN' } })
+        return true
+      }
+      const result = await buildExport(options)
+      const etag = exportEtagOf(result.body as PackExportBody)
+      const head = { ...headers, 'content-type': 'application/json; charset=utf-8', etag }
+      if (ifNoneMatchHit(req, etag)) {
+        res.writeHead(304, { ...head, 'cache-control': 'no-store' })
+        res.end()
+        return true
+      }
+      const payload = JSON.stringify(result.body)
+      res.writeHead(result.status, {
+        ...head,
+        'content-length': Buffer.byteLength(payload),
+        'cache-control': 'no-store',
+      })
+      res.end(payload)
+      return true
+    }
+
     // 前缀配错了要明确 404；但写接口的鉴权必须先判 —— 否则匿名请求探一遍路径就能区分
     // 「路由不存在」和「鉴权失败」，等于免费送了个接口地图。
     if (segments[1] !== 'campus') {
@@ -254,4 +332,34 @@ export async function handleApiRequest(
     send({ status: 500, body: { error: (error as Error).message } })
     return true
   }
+}
+
+
+/**
+ * S9 独立 API  façade：`createPackApi` 把导出与单包读取包成一个可挂到中间件的 handler。
+ * 与 `handleApiRequest` 共用同一套鉴权与缓存头口径，便于 dev server 直接挂 `handle`。
+ */
+export interface PackApiOptions {
+  store: PackStore
+  version: string
+  publicRead?: boolean
+  token?: string
+  now?: () => Date
+}
+
+export function createPackApi(options: PackApiOptions) {
+  const base: ApiHandlerOptions = {
+    store: options.store,
+    version: options.version,
+    publicRead: options.publicRead,
+    token: options.token,
+    now: options.now ? () => options.now?.().getTime() ?? Date.now() : undefined,
+  }
+
+  const handle = async (req: IncomingMessage, res: ServerResponse, next?: () => void): Promise<void> => {
+    const handled = await handleApiRequest(req, res, base)
+    if (!handled) next?.()
+  }
+
+  return { handle }
 }

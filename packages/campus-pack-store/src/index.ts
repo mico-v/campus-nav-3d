@@ -26,6 +26,8 @@ export interface PackSummary {
   id: string
   name: string
   updatedAt: string | null
+  /** 目录里 pack.json 损坏/缺失；仍列出供导出与巡检，但不能读取内容。 */
+  broken?: boolean
 }
 
 export interface PackStore {
@@ -49,8 +51,8 @@ export class PackNotFoundError extends Error {
 }
 
 export class PackValidationError extends Error {
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options)
     this.name = 'PackValidationError'
   }
 }
@@ -470,13 +472,21 @@ export class FilePackStore implements PackStore {
       try {
         const meta = await this.readMeta(entry.name)
         const info = await stat(join(this.dataDir, entry.name, 'campus.json')).catch(() => null)
+        const dirInfo = await stat(join(this.dataDir, entry.name)).catch(() => null)
         result.push({
           id: entry.name,
           name: typeof meta.name === 'string' ? meta.name : entry.name,
-          updatedAt: info ? info.mtime.toISOString() : null,
+          updatedAt: info ? info.mtime.toISOString() : dirInfo ? dirInfo.mtime.toISOString() : null,
         })
       } catch {
-        continue
+        // 坏 pack 仍列出：导出与巡检能看到它，读取时按 PackValidationError 报错。
+        const dirInfo = await stat(join(this.dataDir, entry.name)).catch(() => null)
+        result.push({
+          id: entry.name,
+          name: entry.name,
+          updatedAt: dirInfo ? dirInfo.mtime.toISOString() : null,
+          broken: true,
+        })
       }
     }
     return result.sort((a, b) => a.id.localeCompare(b.id))
@@ -501,7 +511,15 @@ export class FilePackStore implements PackStore {
     try {
       geometry = await readJson(join(this.packDir(id), 'campus.json'))
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        // 没有 campus.json 是允许的空包
+      } else if (error instanceof SyntaxError) {
+        throw new PackValidationError(`pack ${id} 的 campus.json 损坏：${error.message}`, { cause: error })
+      } else if (error instanceof PackValidationError) {
+        throw error
+      } else {
+        throw new PackValidationError(`pack ${id} 的 campus.json 读取失败：${(error as Error).message}`, { cause: error })
+      }
     }
     return mergePack(meta, geometry)
   }
