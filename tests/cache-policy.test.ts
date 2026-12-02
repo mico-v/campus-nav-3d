@@ -4,7 +4,7 @@ import { Readable } from 'node:stream'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { cacheControlFor, classifyCache } from '../apps/server/src/cachePolicy.ts'
 import { etagOf, ifNoneMatchHit, varyFor } from '../packages/campus-pack-store/src/cache.ts'
-import { handleApiRequest } from '../packages/campus-pack-store/src/api.ts'
+import { PROCESS_STARTED_AT, handleApiRequest } from '../packages/campus-pack-store/src/api.ts'
 import type { PackStore } from '../packages/campus-pack-store/src/index.ts'
 
 const IMMUTABLE = 'public, max-age=31536000, immutable'
@@ -86,7 +86,7 @@ const store: PackStore = {
   },
 }
 
-async function call(path: string, headers: Record<string, string> = {}): Promise<FakeResult> {
+async function call(path: string, headers: Record<string, string> = {}, now?: () => number): Promise<FakeResult> {
   const req = Object.assign(Readable.from([]), {
     method: 'GET',
     url: path,
@@ -110,6 +110,7 @@ async function call(path: string, headers: Record<string, string> = {}): Promise
     store,
     corsOrigins: ['https://map.mioc.cc'],
     publicRead: true,
+    ...(now ? { now } : {}),
   })
   expect(handled).toBe(true)
   return { status, headers: outHeaders, body: chunks.join('') }
@@ -138,5 +139,18 @@ describe('GET /api 读取接口的头', () => {
     const res = await call('/api/packs', { 'if-none-match': 'W/"stale"' })
     expect(res.status).toBe(200)
     expect(res.body).toContain('demo')
+  })
+})
+
+describe('/api/health 的 uptime', () => {
+  it('是已运行秒数，不是时间戳', async () => {
+    let t = PROCESS_STARTED_AT
+    const clock = () => t
+    const res = await call('/api/health', {}, clock)
+    expect(res.status).toBe(200)
+    expect(JSON.parse(res.body).uptime).toBe(0)
+    t += 5_000
+    const later = await call('/api/health', {}, clock)
+    expect(JSON.parse(later.body).uptime).toBe(5)
   })
 })
