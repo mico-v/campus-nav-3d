@@ -14,7 +14,7 @@
  *  - `POST /api/campus`      → 同 PUT，body 里必须带 id
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { etagOf, ifNoneMatchHit, varyFor } from './cache.ts'
+import { etagOf, ifNoneMatchHit, mergeVary, varyFor } from './cache.ts'
 import { PACK_ID_PATTERN, PackNotFoundError, PackValidationError, type PackStore } from './index.ts'
 
 export interface ApiHandlerOptions {
@@ -108,12 +108,13 @@ export async function handleApiRequest(
   const send = (result: ApiResult, init?: { conditional?: boolean }): void => {
     const payload = JSON.stringify(result.body ?? null)
     const etag = etagOf(payload)
+    const { vary: _hinted, ...rest } = headers
     const base: Record<string, string | number> = {
       'content-type': 'application/json; charset=utf-8',
       // 读接口随鉴权变、跨域随 Origin 变：CDN 不能把带 token 的 200 缓存给匿名请求
-      vary: varyFor({ origins: options.corsOrigins ?? [], readsAuth: true }),
       etag,
-      ...headers,
+      ...rest,
+      vary: mergeVary(varyFor({ origins: options.corsOrigins ?? [], readsAuth: true }), _hinted),
     }
     // GET + 200 才走条件请求；错误与写接口不缓存
     if (init?.conditional && result.status === 200 && ifNoneMatchHit(req, etag)) {
@@ -130,7 +131,22 @@ export async function handleApiRequest(
   }
 
   if (method === 'OPTIONS') {
-    res.writeHead(204, headers)
+    // 预检不鉴权，但白名单外的 Origin 要明确拒掉（403），否则浏览器侧只会看到「预检失败」这种含糊错误
+    const origin = req.headers.origin
+    const allowed = options.corsOrigins ?? []
+    if (typeof origin === 'string' && allowed.length > 0 && !allowed.includes(origin)) {
+      res.writeHead(403, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        vary: 'Origin',
+      })
+      res.end(JSON.stringify({ ok: false, error: 'origin_not_allowed', origin }))
+      return true
+    }
+    res.writeHead(204, {
+      ...headers,
+      ...(typeof origin === 'string' && allowed.includes(origin) ? { vary: 'Origin' } : {}),
+    })
     res.end()
     return true
   }
@@ -160,7 +176,14 @@ export async function handleApiRequest(
       return true
     }
 
+    // 前缀配错了要明确 404；但写接口的鉴权必须先判 —— 否则匿名请求探一遍路径就能区分
+    // 「路由不存在」和「鉴权失败」，等于免费送了个接口地图。
     if (segments[1] !== 'campus') {
+      const isWrite = method === 'PUT' || method === 'POST' || method === 'DELETE'
+      if (isWrite && options.token && tokenOf(req) !== options.token) {
+        send({ status: 401, body: { error: 'token 无效' } })
+        return true
+      }
       send({ status: 404, body: { error: 'not found' } })
       return true
     }
