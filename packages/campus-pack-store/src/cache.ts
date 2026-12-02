@@ -32,3 +32,22 @@ export function varyFor(options: { origins: string[]; readsAuth: boolean }): str
   if (options.readsAuth) parts.push('Authorization', 'X-Api-Token')
   return parts.join(', ')
 }
+
+/** `Vary` 头合并：多个来源各声明一份时按头名去重合并，避免后写覆盖前面 */
+export function mergeVary(...values: Array<string | string[] | undefined>): string {
+  const seen = new Map<string, string>()
+  for (const value of values) {
+    if (!value) continue
+    const list = Array.isArray(value) ? value : value.split(',')
+    for (const raw of list) {
+      const name = raw.trim()
+      if (!name || name === '*') {
+        if (name === '*') return '*'
+        continue
+      }
+      const key = name.toLowerCase()
+      if (!seen.has(key)) seen.set(key, name)
+    }
+  }
+  return [...seen.values()].join(', ')
+}
