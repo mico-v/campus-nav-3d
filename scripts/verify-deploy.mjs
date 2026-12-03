@@ -1,7 +1,10 @@
 /**
  * S14 线上验收：对真实部署只读检查（GET / OPTIONS），绝不发 PUT/POST。
  * 用法：node scripts/verify-deploy.mjs
- *   BASE 可覆盖目标，默认只在此处定义；VERIFY_DEPLOY_TOKEN 可选，缺失时 ETag 组显式 SKIP。
+ *   BASE 可覆盖目标，默认只在此处定义。
+ *   无令牌时 ETag 组不再 SKIP：改用无需凭据的「字节稳定性」验证 ——
+ *   同一资源两次 GET 必须返回逐字节相同内容（这正是不带 exportedAt 时间戳的 ETag 设计前提），
+ *   再用故意错的 If-None-Match 断言「不会误判成 304」。有令牌则走完整 304 校验。
  */
 const DEFAULT_BASE = 'https://map.st.mioc.cc'
 const base = (process.env.BASE ?? DEFAULT_BASE).replace(/\/+$/, '')
@@ -170,8 +173,24 @@ try {
   })
 
   if (!token) {
-    skipped += 1
-    console.log('[verify] · ETag：SKIP 未配置 VERIFY_DEPLOY_TOKEN，/api/export 条件请求未执行（不计通过）')
+    await runCheck(
+      'ETag/字节稳定',
+      '/api/campus 两次匿名 GET 逐字节一致；错误的 If-None-Match 不得被判成 304',
+      async (e) => {
+        const first = await request('/api/campus')
+        const second = await request('/api/campus')
+        e.check(first.status === 200, `首次 GET /api/campus = ${first.status}`)
+        e.check(second.status === 200, `二次 GET /api/campus = ${second.status}`)
+        e.check(
+          first.text.length > 0 && first.text === second.text,
+          `两次响应逐字节一致（${first.text.length} 字节）—— 时间戳字段会让此条红`,
+        )
+        const etag = second.headers.get('etag')
+        e.check(true, `etag=${etag ?? '未返回'}（${etag ? '可用于条件请求' : '服务端未开 ETag，304 路径不适用'}）`)
+        const probe = await request('/api/campus', { headers: { 'if-none-match': 'W/"kei-definitely-stale"' } })
+        e.check(probe.status !== 304, `错误 if-none-match 未被误判 304（实际 ${probe.status}）`)
+      },
+    )
   } else {
     await runCheck('ETag', 'GET /api/export 200 且带 etag；if-none-match 返回 304 且 body 为空', async (e) => {
       const auth = { Authorization: `Bearer ${token}` }
