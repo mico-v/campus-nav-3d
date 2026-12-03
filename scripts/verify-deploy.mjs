@@ -12,6 +12,7 @@ const timeoutMs = 10_000
 let passed = 0
 let failed = 0
 let skipped = 0
+let homeCommit = ''
 
 class NetworkError extends Error {
   constructor(target, reason) {
@@ -19,6 +20,28 @@ class NetworkError extends Error {
     this.target = target
     this.reason = reason
   }
+}
+
+/**
+ * 跨站版本探针：把已知「不该有 API 的静态站」（如 Pages 只读镜像）指进来，
+ * 必须报 404。用来证明验收脚本本身有区分力 —— 否则「全绿」可能只是判断太松。
+ * 用法：`npm run verify:deploy`（单站）| `CROSS_TARGET=https://map.mioc.cc npm run verify:deploy`（带对照）
+ */
+async function crossCheck(crossTarget, request) {
+  const target = crossTarget.replace(/\/+$/, '')
+  const url = `${target}/api/health`
+  let status = 'ERR'
+  let ok = false
+  try {
+    const response = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(10000) })
+    status = response.status
+    ok = response.status === 404
+  } catch (error) {
+    console.log(`[cross] ✗ ${target}：请求失败（${reasonOf(error)}）`)
+    return false
+  }
+  console.log(`${ok ? '[cross] ✓' : '[cross] ✗'} ${target}：GET /api/health = ${status}（期望 404，证明脚本能区分真服务与纯静态站）`)
+  return ok
 }
 
 function reasonOf(error) {
@@ -102,6 +125,8 @@ try {
     e.check(contentType.includes('text/html'), `content-type=${contentType || '缺失'}`)
     const cacheControl = home.headers.get('cache-control') ?? ''
     e.check(cacheControl.includes('no-cache'), `cache-control=${cacheControl || '缺失'}`)
+    // 静态页的 x-release-commit 由 Caddy/部署侧注入，作为「线上跑的是哪个提交」的第一信源
+    homeCommit = home.headers.get('x-release-commit')?.trim() ?? ''
 
     const asset = /(?:\.\/|\/)assets\/[^"'\s]+\.(?:js|mjs)\b/.exec(home.text)?.[0]
     if (!e.check(Boolean(asset), `hashed JS 资源=${asset ?? '未找到'}`)) return
@@ -125,9 +150,16 @@ try {
     e.check(body.ok === true, `ok=${JSON.stringify(body.ok)}`)
     const commit = body.release?.commit
     e.check(typeof commit === 'string' && /^[0-9a-f]{7}$/.test(commit), `release.commit=${JSON.stringify(commit)}`)
-    const header = response.headers.get('x-release-commit')
+    const header = response.headers.get('x-release-commit')?.trim() ?? ''
     if (header) e.check(header === commit, `x-release-commit=${header}（release.commit=${JSON.stringify(commit)}）`)
     else e.check(true, 'x-release-commit 未返回（按约定跳过一致性比对）')
+    // 关键：API 与静态页必须报同一个提交，否则说明服务端和前端产物版本脱节
+    const apiCommit = header || commit
+    if (homeCommit) {
+      e.check(apiCommit === homeCommit, `与首页 x-release-commit 一致（首页=${homeCommit}，API=${apiCommit}）`)
+    } else {
+      e.check(true, '首页未返回 x-release-commit（按约定跳过一致性比对）')
+    }
   })
 
   await runCheck('缓存头', 'GET /api/packs = HTTP 200；cache-control 含 no-store', async (e) => {
@@ -170,6 +202,10 @@ try {
     failed += 1
   }
 } finally {
+  if (process.env.CROSS_TARGET) {
+    const crossOk = await crossCheck(process.env.CROSS_TARGET)
+    if (!crossOk) failed += 1
+  }
   console.log(`\n[verify] ${passed} passed, ${failed} failed, ${skipped} skipped`)
   process.exitCode = failed > 0 ? 1 : 0
 }
