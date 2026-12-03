@@ -35,12 +35,23 @@ async function crossCheck(crossTarget, request) {
   const url = `${target}/api/health`
   let status = 'ERR'
   let ok = false
-  try {
-    const response = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(10000) })
-    status = response.status
-    ok = response.status === 404
-  } catch (error) {
-    console.log(`[cross] ✗ ${target}：请求失败（${reasonOf(error)}）`)
+  // 对照站是外部托管（Pages），偶发 TLS 抖动不算脚本判断失误 —— 重试 3 次再判红
+  let lastError = null
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const response = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(15000) })
+      status = response.status
+      ok = response.status === 404
+      lastError = null
+      break
+    } catch (error) {
+      lastError = error
+      status = 'ERR'
+      ok = false
+    }
+  }
+  if (lastError) {
+    console.log(`[cross] ✗ ${target}：3 次请求均失败（${reasonOf(lastError)}）`)
     return false
   }
   console.log(`${ok ? '[cross] ✓' : '[cross] ✗'} ${target}：GET /api/health = ${status}（期望 404，证明脚本能区分真服务与纯静态站）`)
