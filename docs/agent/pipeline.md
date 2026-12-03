@@ -100,6 +100,15 @@ git log -1 --format='%ae %ce'               # 与即将推送的平台一致
 - 派工信息固定五条：分支名、改动目录白名单、自测命令、PR 标题前缀、越界处理（复核时直接丢弃，不辩论）。
 - 每片写「不做什么」；验收要有可粘贴的命令，不写「运行正常」这类不可核验的描述。
 
+## 部署与线上排障（2026-12-03 补）
+
+- 部署唯一入口是本机 `campus-nav-autodeploy.timer`（每 3 分钟）：比对 `cnb/main` 与 `/opt/campus-nav-3d/.release`，新了就取制品库产物、原子切换、健康检查。
+- 手动部署只有 root 能做。项目管家以 `kei` 运行，unit 有 `NoNewPrivileges=yes`、也没有 sudo——**不要试**，也不要去找 `/home/agent/.config/cnb/token`（别人的文件，读不到也不该读）。
+- 排障先看状态：`/usr/local/bin/campus-nav-status.sh`（加 `--json` 给机器读）会打印 cnb/main 提交、已部署提交与时间、制品是否就绪、线上 health 与 commit、落后提示。不需要 root。
+- 自己的 CNB 令牌在 `/srv/kei/.config/cnb/token`（repo 级）：查流水线 `cnb-remote builds --repo mico-v/campus-nav-3d`，查构建日志 `cnb-remote logs <sn> --repo mico-v/campus-nav-3d`，列制品 tag 用 `node scripts/dist-artifact.mjs tags`（在 `campus-nav-3d` 工作区里跑）。
+- 线上验收：`npm run verify:deploy`（只读）。没配 `VERIFY_DEPLOY_TOKEN` 时 export 的 ETag 那条显式 SKIP——SKIP 不算通过，汇报时必须写明。
+- 2026-12-03 事故复盘：autodeploy 只 `git fetch` 没推进工作区，而部署脚本带 `--no-pull` 时按 `HEAD` 取产物，于是反复部署 `7472f15`，s11–s14 四片合进 main 却一个都没上线。已修为「fetch 后 `reset --hard FETCH_HEAD`」。以后遇到「合并了但线上没变」，先跑状态脚本再怀疑代码。
+
 ## 决策记录
 
 重大取舍写成 ADR 放进 `docs/adr/`：背景、选项、结论、代价、复查条件。
