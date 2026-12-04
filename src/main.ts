@@ -165,6 +165,52 @@ if (import.meta.env.DEV) {
     return true
   }
 }
+/* ---------- 只读验收探针（生产也开）：给真浏览器验收脚本读机位与体量，不暴露可写入口 ---------- */
+{
+  const acceptanceWindow = window as Window & {
+    __campusAcceptance?: () => {
+      distance: number
+      pitchDeg: number
+      target: [number, number, number]
+      minDistance: number
+      maxDistance: number
+      viewport: [number, number]
+      buildings: { count: number; tallest: { name: string; height: number }; median: number }
+    }
+    __campusFocusPublic?: (name: string) => boolean
+  }
+  acceptanceWindow.__campusAcceptance = () => {
+    const camera = campus.camera.position
+    const target = campus.controls.target
+    const dx = camera.x - target.x
+    const dz = camera.z - target.z
+    const distance = Math.hypot(dx, camera.y - target.y, dz)
+    const heights = data.buildings.map((building) => building.height).sort((a, b) => a - b)
+    const tallestIndex = data.buildings.reduce(
+      (best, building, index) => (building.height > data.buildings[best].height ? index : best),
+      0,
+    )
+    return {
+      distance,
+      pitchDeg: (Math.atan2(distance, Math.max(1e-6, camera.y - target.y)) * 180) / Math.PI,
+      target: [target.x, target.y, target.z] as [number, number, number],
+      minDistance: campus.controls.minDistance,
+      maxDistance: campus.controls.maxDistance,
+      viewport: [campus.renderer.domElement.clientWidth, campus.renderer.domElement.clientHeight] as [number, number],
+      buildings: {
+        count: heights.length,
+        tallest: { name: data.buildings[tallestIndex].name, height: data.buildings[tallestIndex].height },
+        median: heights.length ? heights[Math.floor(heights.length / 2)] : 0,
+      },
+    }
+  }
+  acceptanceWindow.__campusFocusPublic = (name) => {
+    const index = data.buildings.findIndex((building) => building.name.includes(name))
+    if (index < 0) return false
+    campus.focusBuilding(index)
+    return true
+  }
+}
 let renderScheduled = false
 let renderPending = true
 const requestRender = (): void => {
