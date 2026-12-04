@@ -5,7 +5,7 @@ import { selectionKey, type Selection } from '../editor/types'
 import { COLORS } from './theme'
 import { buildGround, buildZones, buildWaters, buildFields, buildTrees, buildRoads, buildRoadJunctions, buildBuilding, buildPois, buildingColor, type BuiltLabel } from './builders'
 import { deriveCampusBounds, poiDisplayLevel, resolvedPoi, type RoadDisplayOptions } from './displayRules'
-import { areaPolygon, buildingPolygon, waterPolygon } from './displayRules'
+import { areaPolygon, buildingPolygon, visiblePois, waterPolygon } from './displayRules'
 import { buildRoadOutline } from './geo'
 import { RenderMetricsMonitor, evaluateRenderBudget, type RenderBudget, type RenderBudgetResult, type RenderMetrics } from '../performance/metrics'
 
@@ -359,7 +359,7 @@ export class CampusScene {
       this.campusGroup.add(mesh)
     })
     if (this.displayOptions.showPois !== false) {
-      const { objects, labels } = buildPois(this.data, this.labelLayer)
+      const { objects, labels } = buildPois({ ...this.data, pois: visiblePois(this.data, true) }, this.labelLayer)
       const poiGroups = new Map<string, THREE.Group>()
       objects.forEach((o) => {
         const poi = o.userData

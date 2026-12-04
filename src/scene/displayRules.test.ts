@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CampusData, Road } from '../data/campusData'
-import { areaPolygon, classifyRoad, deriveCampusBounds, getDisplayRoads, isTrackField, pointInWorldPolygon, poiDisplayLevel, resolvedPoi, roadDisplayWidth, waterPolygon, zoneOpacity } from './displayRules'
+import type { Building, CampusData, Road } from '../data/campusData'
+import { areaPolygon, classifyRoad, deriveCampusBounds, getDisplayRoads, isTrackField, pointInWorldPolygon, poiDisplayLevel, resolvedPoi, roadDisplayWidth, visiblePois, waterPolygon, zoneOpacity } from './displayRules'
 
 const road = (id: string, points: [number, number][], width = 4): Road => ({ id, points, width })
 
@@ -86,5 +86,29 @@ describe('map display rules', () => {
   it('keeps zone overlays recessive, especially campus boundaries', () => {
     expect(zoneOpacity({ id: 'osm-campus-boundary', category: 'landscape' })).toBe(0.08)
     expect(zoneOpacity({ id: 'west-campus', category: 'academic' })).toBe(0.16)
+  })
+})
+
+describe('labelVisibility — 远景只留独立地标', () => {
+  const building = (id: string, name: string, position: [number, number]): Building => ({ id, name, position, height: 10, size: [20, 20], color: '#abc', category: 'library' })
+  const buildings = [building('b1', '第一教学楼', [0, 0]), building('b2', '图书馆', [60, 0])]
+  const poi = (id: string, name: string, position: [number, number], kind: 'landmark' | 'service' = 'landmark', sourceBuildingId?: string) => ({ id, name, kind, position: [position[0], 2, position[1]] as [number, number, number], sourceBuildingId })
+  const data = {
+    buildings,
+    pois: [
+      poi('p-anchored', '第三教学楼', [0, 0], 'service', 'b1'),
+      poi('p-named', '图书馆', [60, 0]),
+      poi('p-free', '北门', [0, 40]),
+    ],
+  }
+
+  it('远景跳过挂在建筑上或与建筑同名的 POI，独立地标照常显示', () => {
+    expect(visiblePois(data, true).map((item) => item.id)).toEqual(['p-free'])
+    expect(visiblePois(data, false).map((item) => item.id)).toEqual(['p-anchored', 'p-named', 'p-free'])
+  })
+
+  it('判断与建筑同名时按名称原值比较，不做模糊匹配', () => {
+    const loose = { buildings, pois: [poi('p-x', '图书馆东门', [60, 0])] }
+    expect(visiblePois(loose, true).map((item) => item.id)).toEqual(['p-x'])
   })
 })

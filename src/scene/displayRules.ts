@@ -229,3 +229,16 @@ export function poiDisplayLevel(cameraDistance: number, campusSize: number): Poi
   if (ratio > 0.45) return { maxLabels: 14, markerScale: 1 }
   return { maxLabels: 28, markerScale: 0.9 }
 }
+
+/**
+ * 远景只留「独立地标」：挂在建筑上的 POI（sourceBuildingId）和与建筑同名的 POI，
+ * 在建筑体量本身已经足够辨认时就别再重复挂大标签。近距离（overview=false）全部放行。
+ */
+export function visiblePois(
+  data: Pick<CampusData, 'buildings' | 'pois'>,
+  overview: boolean,
+): PoiMarker[] {
+  if (!overview) return data.pois
+  const buildingNames = new Set(data.buildings.map((building) => building.name))
+  return data.pois.filter((poi) => !poi.sourceBuildingId && !buildingNames.has(poi.name))
+}
