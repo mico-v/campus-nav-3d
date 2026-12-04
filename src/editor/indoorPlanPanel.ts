@@ -20,7 +20,7 @@ function nextConnectorId(data: CampusData, buildingId: string): string {
   }
   return `${buildingId}-connector-${Date.now()}`
 }
-import type { CampusFloor } from '../../packages/campus-schema/src/index.ts'
+import type { CampusFloor, Point } from '../../packages/campus-schema/src/index.ts'
 import { floorPlan, isValidRing, ringCenter, ringToPath, type PlanGeometry } from './planView.ts'
 import { addConnector, deleteConnector, listConnectors, updateConnector } from './connectorOps.ts'
 import { FLOOR_CONNECTOR_KINDS, type FloorConnector, type FloorConnectorKind } from '../data/pack-schema.ts'
@@ -36,6 +36,17 @@ import {
   setRoomPolygon,
   validateRooms,
   type RoomRef,
+  addDoor,
+  deleteDoor,
+  listDoors,
+  moveDoor,
+  setDoorKind,
+  nextDoorId,
+  validateDoors,
+  DOOR_KINDS,
+  DOOR_LABEL,
+  type RoomDoor,
+  type RoomDoorKind,
 } from './roomOps.ts'
 import type { Selection } from './types.ts'
 import type { EditorStore } from './store.ts'
@@ -96,6 +107,7 @@ export class IndoorPlanPanel {
   private treeEl: HTMLDivElement | null = null
   private stageEl: HTMLDivElement | null = null
   private issuesEl: HTMLDivElement | null = null
+  private doorsEl: HTMLDivElement | null = null
   private connectorsEl: HTMLDivElement | null = null
   private state: PanelState = { buildingId: null, floorLevel: 0, mode: 'select', draft: [], selectedRoomId: null, dragging: null }
   private unsubscribe: (() => void) | null = null
@@ -131,6 +143,7 @@ export class IndoorPlanPanel {
            <button class="tool" id="plan-finish-draft" hidden>完成描点</button>
          </div>
          <div class="indoor-plan-connectors" id="indoor-plan-connectors"></div>
+        <div class="indoor-plan-doors" id="indoor-plan-doors"></div>
          <div class="indoor-plan-issues" id="indoor-plan-issues"></div>
        </section>`,
     )
@@ -140,6 +153,7 @@ export class IndoorPlanPanel {
     this.stageEl = this.host.querySelector<HTMLDivElement>('#indoor-plan-stage')
     this.issuesEl = this.host.querySelector<HTMLDivElement>('#indoor-plan-issues')
     this.connectorsEl = this.host.querySelector<HTMLDivElement>('#indoor-plan-connectors')
+    this.doorsEl = this.host.querySelector<HTMLDivElement>('#indoor-plan-doors')
 
     this.root?.querySelectorAll<HTMLButtonElement>('[data-plan-mode]').forEach((button) => {
       button.addEventListener('click', () => this.setMode(button.dataset.planMode as PlanMode))
@@ -295,6 +309,7 @@ export class IndoorPlanPanel {
     this.renderTree()
     this.renderStage()
     this.renderConnectors()
+    this.renderDoors()
     this.renderIssues()
   }
 
@@ -459,6 +474,41 @@ export class IndoorPlanPanel {
       }
     }
 
+    const doorR = Math.max(viewBox.width, viewBox.height) * 0.012
+    for (const door of this.doors()) {
+      const [dx, dy] = door.at
+      const dot = svg('circle', {
+        cx: String(dx),
+        cy: String(dy),
+        r: String(doorR),
+        class: `plan-door plan-door-${door.kind}`,
+        'data-door': door.id,
+      })
+      const title = svg('title', {})
+      title.textContent = `${DOOR_LABEL[door.kind] ?? door.kind}（${door.id}）· 拖动可移`
+      dot.append(title)
+      dot.addEventListener('pointerdown', (event) => {
+        event.stopPropagation()
+        const buildingId = this.state.buildingId
+        if (!buildingId) return
+        const level = this.state.floorLevel
+        const move = (moveEvent: PointerEvent) => {
+          if (!this.svgEl) return
+          const point = toWorld(this.svgEl, viewBox)(moveEvent)
+          this.store.mutateSilently('移动门点', (data) => moveDoor(data, buildingId, level, door.id, point))
+          this.renderStage()
+        }
+        const up = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          this.renderDoors()
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+      })
+      svgEl.append(dot)
+    }
+
     if (this.state.draft.length > 0) {
       const draftPath = svg('path', {
         d: `${ringToPath(this.state.draft)}`,
@@ -481,6 +531,103 @@ export class IndoorPlanPanel {
    * 竖向交通（楼梯 / 电梯 / 坡道）：当前建筑的连接表，可就地改类型、增删。
    * 以前这块只有数据模型没有入口，等于编辑器里改不了。
    */
+  private doors(): RoomDoor[] {
+    const buildingId = this.state.buildingId
+    if (!buildingId) return []
+    return listDoors(this.store.data, buildingId, this.state.floorLevel)
+  }
+
+  /**
+   * 门点（门户）：当前楼层的门点表。可就地改类型、删除、新增，非法项就地提示。
+   * SVG 上的圆点也能直接拖，拖完坐标写回。
+   */
+  private renderDoors(): void {
+    const host = this.doorsEl
+    if (!host) return
+    const buildingId = this.state.buildingId
+    if (!buildingId) {
+      host.innerHTML = ''
+      return
+    }
+    const data = this.store.data
+    const level = this.state.floorLevel
+    const doors = listDoors(data, buildingId, level)
+
+    const parts: string[] = [
+      `<div class="connector-head"><span>门点</span><span class="connector-count">${doors.length}</span></div>`,
+    ]
+    if (!doors.length) {
+      parts.push('<div class="connector-empty">这层还没有门点，点「新增」加一个。</div>')
+    }
+    for (const door of doors) {
+      const options = DOOR_KINDS.map(
+        (kind) => `<option value="${kind}"${kind === door.kind ? ' selected' : ''}>${DOOR_LABEL[kind]}</option>`,
+      ).join('')
+      parts.push(
+        `<div class="connector-row" data-door="${escapeHtml(door.id)}">
+           <select data-door-kind="${escapeHtml(door.id)}" title="门点类型">${options}</select>
+           <span class="connector-ends">${escapeHtml(door.id)} · (${door.at[0].toFixed(1)}, ${door.at[1].toFixed(1)})</span>
+           <button class="connector-del" data-door-del="${escapeHtml(door.id)}" title="删除">×</button>
+         </div>`,
+      )
+    }
+    parts.push(
+      `<div class="connector-add">
+         <select id="door-new-kind">${DOOR_KINDS.map((kind) => `<option value="${kind}">${DOOR_LABEL[kind]}</option>`).join('')}</select>
+         <span class="connector-add-ends">落在本层轮廓中心，之后可拖动</span>
+         <button id="door-add">新增</button>
+       </div>`,
+    )
+    host.innerHTML = parts.join('')
+
+    host.querySelectorAll<HTMLSelectElement>('[data-door-kind]').forEach((select) => {
+      select.addEventListener('change', () => {
+        const id = select.dataset.doorKind
+        if (!id) return
+        const kind = select.value as RoomDoorKind
+        this.update(`改门点 ${id} 类型`, (draft) => {
+          if (!setDoorKind(draft, buildingId, level, id, kind)) {
+            this.toast('改类型失败：这个门点不存在或类型不认识')
+          }
+        })
+        this.render()
+      })
+    })
+
+    host.querySelectorAll<HTMLButtonElement>('[data-door-del]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const id = button.dataset.doorDel
+        if (!id) return
+        this.update(`删除门点 ${id}`, (draft) => {
+          deleteDoor(draft, buildingId, level, id)
+        })
+        this.render()
+      })
+    })
+
+    host.querySelector<HTMLButtonElement>('#door-add')?.addEventListener('click', () => {
+      const kind = (host.querySelector<HTMLSelectElement>('#door-new-kind')?.value ?? 'door') as RoomDoorKind
+      const geometry = this.geometry()
+      const center = geometry ? ringCenter(geometry.outline) : null
+      const at: Point = center ? [center[0], center[1]] : [0, 0]
+      const id = nextDoorId(this.store.data, buildingId, level)
+      let ok = false
+      this.update(`新增门点 ${id}`, (draft) => {
+        ok = Boolean(addDoor(draft, buildingId, level, { id, kind, at }))
+      })
+      if (!ok) this.toast('新增失败：本层不存在或落点不合法')
+      this.render()
+    })
+
+    const issues = validateDoors(data, buildingId, level)
+    if (issues.length > 0) {
+      const warn = document.createElement('div')
+      warn.className = 'connector-issues'
+      warn.textContent = issues.map((issue) => issue.message).join('；')
+      host.append(warn)
+    }
+  }
+
   private renderConnectors(): void {
     const host = this.connectorsEl
     if (!host) return

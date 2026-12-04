@@ -138,6 +138,47 @@ describe('pack 读写：GET 合并 / PUT 拆分', () => {
     // 编辑器坐标 → pack 坐标要减去 bounds 原点，存回时再加回来，净结果应与输入一致
     expect(restored?.position).toEqual([20, 10])
   })
+
+  it('门点存进 campus.json 再读回来仍在，kind 与坐标都对得上', async () => {
+    const data = minimalData()
+    data.buildings = [
+      {
+        id: 'b1',
+        name: 'B1',
+        category: 'academic',
+        position: [5, 5],
+        size: [10, 10],
+        footprint: [[0, 0], [10, 0], [10, 10], [0, 10]],
+        height: 12,
+        floors: [
+          {
+            level: 1,
+            name: '1F',
+            rooms: [{ id: 'r1', name: '101', kind: 'classroom' }],
+            portals: [
+              { id: 'door-1', kind: 'entrance', at: [0, 5] },
+              { id: 'door-2', kind: 'gate', at: [10, 5] },
+            ],
+          },
+        ],
+      },
+    ]
+    await savePackCampusData(packPath, campusPath, backupDir, data, '2026-11-19T00:00:00.000Z')
+
+    const saved = JSON.parse(await readFile(campusPath, 'utf8'))
+    const savedPortals = saved.buildings[0].floors[0].portals
+    expect(savedPortals).toHaveLength(2)
+    expect(savedPortals.map((p: { id: string }) => p.id)).toEqual(['door-1', 'door-2'])
+
+    const back = await loadPackCampusData(packPath, campusPath)
+    const floors = back.buildings[0].floors as Array<{ portals?: Array<Record<string, unknown>> }>
+    const restored = floors[0].portals ?? []
+    expect(restored).toHaveLength(2)
+    expect(restored[0].kind).toBe('entrance')
+    expect(restored[1].kind).toBe('gate')
+    // 门点坐标与建筑的在楼层局部坐标系里，存盘往返不应被 bounds 平移吃掉
+    expect(restored[0].at).toEqual([0, 5])
+  })
 })
 
 /**

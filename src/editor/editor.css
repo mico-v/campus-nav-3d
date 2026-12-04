@@ -727,7 +727,8 @@ button.tool.small {
   background: var(--accent-soft, #2b3550);
   color: var(--fg, #e8ecf4);
 }
-.indoor-plan-connectors {
+.indoor-plan-connectors,
+.indoor-plan-doors {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding: 6px 8px;
   font-size: 11px;
@@ -735,31 +736,37 @@ button.tool.small {
   max-height: 132px;
   overflow: auto;
 }
-.indoor-plan-connectors .connector-head {
+.indoor-plan-connectors .connector-head,
+.indoor-plan-doors .connector-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-weight: 600;
   margin-bottom: 4px;
 }
-.indoor-plan-connectors .connector-count {
+.indoor-plan-connectors .connector-count,
+.indoor-plan-doors .connector-count {
   opacity: 0.6;
 }
-.indoor-plan-connectors .connector-empty {
+.indoor-plan-connectors .connector-empty,
+.indoor-plan-doors .connector-empty {
   opacity: 0.55;
   padding: 2px 0 4px;
 }
-.indoor-plan-connectors .connector-row {
+.indoor-plan-connectors .connector-row,
+.indoor-plan-doors .connector-row {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 2px 0;
 }
-.indoor-plan-connectors .connector-ends {
+.indoor-plan-connectors .connector-ends,
+.indoor-plan-doors .connector-ends {
   flex: 1;
   font-variant-numeric: tabular-nums;
 }
-.indoor-plan-connectors .connector-del {
+.indoor-plan-connectors .connector-del,
+.indoor-plan-doors .connector-del {
   border: none;
   background: transparent;
   color: #ff8a8a;
@@ -767,15 +774,23 @@ button.tool.small {
   font-size: 13px;
   line-height: 1;
 }
-.indoor-plan-connectors .connector-add {
+.indoor-plan-connectors .connector-add,
+.indoor-plan-doors .connector-add {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-top: 4px;
 }
-.indoor-plan-connectors .connector-add-ends {
+.indoor-plan-connectors .connector-add-ends,
+.indoor-plan-doors .connector-add-ends {
   flex: 1;
   opacity: 0.6;
+}
+.indoor-plan-connectors .connector-issues,
+.indoor-plan-doors .connector-issues {
+  margin-top: 4px;
+  color: #ffc46b;
+  line-height: 1.4;
 }
 
 .indoor-plan-issues {
@@ -812,3 +827,15 @@ button.tool.small {
   color: var(--ok, #4caf7d);
   cursor: default;
 }
+
+/* 平面上的门点：可拖的小圆点，按类型给色 */
+.plan-door {
+  fill: #ffd166;
+  stroke: #1b1f2a;
+  stroke-width: 1;
+  cursor: grab;
+}
+.plan-door-gate { fill: #7dc4ff; }
+.plan-door-entrance { fill: #8ef0a2; }
+.plan-door-exit { fill: #ff9a8a; }
+.plan-door:active { cursor: grabbing; }

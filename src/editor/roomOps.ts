@@ -6,7 +6,7 @@
  * 让建模页能在保存前把问题说出来。
  */
 import type { CampusData } from '../data/campusData.ts'
-import type { CampusBuilding, CampusFloor, CampusRoom, Point } from '../../packages/campus-schema/src/index.ts'
+import type { CampusBuilding, CampusFloor, CampusRoom, Point, PortalKind } from '../../packages/campus-schema/src/index.ts'
 
 export interface RoomRef {
   buildingId: string
@@ -43,8 +43,8 @@ export function findBuilding(data: CampusData, buildingId: string): CampusBuildi
 }
 
 /** 找楼层 */
-export function findFloor(data: CampusData, buildingId: string, level: number): CampusFloor | undefined {
-  const floors = (findBuilding(data, buildingId)?.floors ?? []) as unknown as CampusFloor[]
+export function findFloor(data: CampusData, buildingId: string, level: number): FloorWithDoors | undefined {
+  const floors = (findBuilding(data, buildingId)?.floors ?? []) as unknown as FloorWithDoors[]
   return floors.find((floor) => floor.level === level)
 }
 
@@ -287,6 +287,130 @@ export function validateRooms(data: CampusData): RoomIssue[] {
           }
         }
       }
+    }
+  }
+  return issues
+}
+
+export type RoomDoorKind = PortalKind
+
+/** 门点（门户）的最小集：id + 类型 + 平面坐标，可选指向另一侧（房间或室内节点）。 */
+export interface RoomDoor {
+  id: string
+  kind: RoomDoorKind
+  at: Point
+  to?: string | null
+}
+
+/** floors[].portals 的本地视图；schema 还没收这个可选字段，先按未知字段处理。 */
+type FloorWithDoors = CampusFloor & { portals?: RoomDoor[] }
+
+export const DOOR_KINDS: RoomDoorKind[] = ['door', 'gate', 'entrance', 'exit']
+
+export const DOOR_LABEL: Record<RoomDoorKind, string> = {
+  door: '门',
+  gate: '闸机',
+  entrance: '入口',
+  exit: '出口',
+}
+
+/** 生成同层不冲突的门点 id：door-1、door-2 … */
+export function nextDoorId(data: CampusData, buildingId: string, level: number): string {
+  const taken = new Set(listDoors(data, buildingId, level).map((door) => door.id))
+  let index = 1
+  while (taken.has(`door-${index}`)) index += 1
+  return `door-${index}`
+}
+
+export function isDoorKind(value: unknown): value is RoomDoorKind {
+  return typeof value === 'string' && (DOOR_KINDS as string[]).includes(value)
+}
+
+function doorsOf(floor: CampusFloor | undefined): RoomDoor[] {
+  if (!floor) return []
+  const withDoors = floor as FloorWithDoors
+  if (!Array.isArray(withDoors.portals)) withDoors.portals = []
+  return withDoors.portals
+}
+
+/** 当前楼层上的门点（含不可见非法项也照样返回，交给校验去报）。 */
+export function listDoors(data: CampusData, buildingId: string, level: number): RoomDoor[] {
+  return doorsOf(findFloor(data, buildingId, level)).slice()
+}
+
+/** 新增门点：id 必填且同层唯一，kind 只收 door / gate / entrance / exit，坐标必须有限。 */
+export function addDoor(
+  data: CampusData,
+  buildingId: string,
+  level: number,
+  input: { id: string; kind: RoomDoorKind; at: Point; to?: string | null },
+): RoomDoor | null {
+  const floor = findFloor(data, buildingId, level)
+  if (!floor) return null
+  if (typeof input.id !== 'string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(input.id)) return null
+  if (!isDoorKind(input.kind)) return null
+  if (!isFinitePoint(input.at)) return null
+  const doors = doorsOf(floor)
+  if (doors.some((door) => door.id === input.id)) return null
+  const created: RoomDoor = { id: input.id, kind: input.kind, at: [input.at[0], input.at[1]], to: input.to ?? null }
+  doors.push(created)
+  return created
+}
+
+/** 移动门点：坐标非法则拒绝，返回是否真的改了。 */
+export function moveDoor(data: CampusData, buildingId: string, level: number, id: string, at: Point): boolean {
+  if (!isFinitePoint(at)) return false
+  const door = doorsOf(findFloor(data, buildingId, level)).find((item) => item.id === id)
+  if (!door) return false
+  door.at = [at[0], at[1]]
+  return true
+}
+
+/** 改门点类型；非法 kind 拒绝。 */
+export function setDoorKind(data: CampusData, buildingId: string, level: number, id: string, kind: RoomDoorKind): boolean {
+  if (!isDoorKind(kind)) return false
+  const door = doorsOf(findFloor(data, buildingId, level)).find((item) => item.id === id)
+  if (!door) return false
+  door.kind = kind
+  return true
+}
+
+export function deleteDoor(data: CampusData, buildingId: string, level: number, id: string): boolean {
+  const floor = findFloor(data, buildingId, level)
+  if (!floor || !Array.isArray(floor.portals)) return false
+  const before = floor.portals.length
+  floor.portals = floor.portals.filter((portal) => portal.id !== id)
+  return floor.portals.length < before
+}
+
+export interface DoorIssue {
+  code: 'duplicate-id' | 'bad-kind' | 'bad-point' | 'outside-footprint'
+  message: string
+  doorId: string
+}
+
+/**
+ * 门点校验。outside-footprint 只是提醒（门可能开在楼外接台阶），不给 error 级别，
+ * 免得挡住保存；结构性错误（重复 id / 类型不认识 / 坐标坏了）才拦。
+ */
+export function validateDoors(data: CampusData, buildingId: string, level: number): DoorIssue[] {
+  const floor = findFloor(data, buildingId, level)
+  if (!floor) return []
+  const issues: DoorIssue[] = []
+  const seen = new Set<string>()
+  const footprint = Array.isArray(floor.footprint) && floor.footprint.length >= 3 ? (floor.footprint as Point[]) : null
+
+  for (const door of floor.portals ?? []) {
+    const id = typeof door?.id === 'string' ? door.id : '(无 id)'
+    if (seen.has(id)) issues.push({ code: 'duplicate-id', message: `门点 id 重复：${id}`, doorId: id })
+    seen.add(id)
+    if (!isDoorKind(door?.kind)) issues.push({ code: 'bad-kind', message: `门点 ${id} 的类型不认识：${String(door?.kind)}`, doorId: id })
+    if (!isFinitePoint(door?.at)) {
+      issues.push({ code: 'bad-point', message: `门点 ${id} 的坐标不合法`, doorId: id })
+      continue
+    }
+    if (footprint && !pointInRing(door.at, footprint)) {
+      issues.push({ code: 'outside-footprint', message: `门点 ${id} 落在本层轮廓之外`, doorId: id })
     }
   }
   return issues
