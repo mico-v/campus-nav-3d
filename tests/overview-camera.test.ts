@@ -75,3 +75,27 @@ describe('setOverviewCamera 初始机位', () => {
     expect(camY).toBeLessThan(1121)
   })
 })
+
+/**
+ * S15a：缩放范围必须包住初始机位。
+ * 之前 maxDistance 只看初始机位算出的 farDistance，竖屏下 far*1.25 会小于初始 distance，
+ * 一滚轮就被拉近、整校框不住——这里断言初始机位落在 [minDistance, maxDistance] 内。
+ */
+describe('setOverviewCamera 缩放范围包住初始机位', () => {
+  it('横屏与竖屏：初始 distance 都在 controls 缩放区间内', () => {
+    for (const [w, h] of [[1280, 800], [390, 844], [1920, 1080], [360, 780]] as const) {
+      const host = { ...stubElement(), clientWidth: w, clientHeight: h } as unknown as HTMLDivElement
+      const labels = stubElement() as unknown as HTMLDivElement
+      vi.stubGlobal('window', { devicePixelRatio: 1 })
+      vi.stubGlobal('document', { createElement: () => stubElement() })
+      vi.stubGlobal('getComputedStyle', () => ({ getPropertyValue: () => '' }))
+      const scene = new CampusScene(host, labels)
+      ;(scene as unknown as { data: CampusData }).data = fixedData
+      scene.resize()
+      scene.setOverviewCamera()
+      const distance = scene.camera.position.distanceTo(scene.controls.target)
+      expect(distance, `${w}x${h}`).toBeGreaterThan(scene.controls.minDistance)
+      expect(distance, `${w}x${h}`).toBeLessThan(scene.controls.maxDistance)
+    }
+  })
+})

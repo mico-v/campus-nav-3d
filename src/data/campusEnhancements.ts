@@ -184,21 +184,43 @@ function categoryForBuilding(building: Building): Building['category'] {
   return building.category
 }
 
+const FLOOR_HEIGHT_METERS = 4
+// 单层可建面积（平方米）：教学楼基底远大于单层建面（中庭、大教室、外廊）。
+const FOOTPRINT_FLOOR_BUDGET = 60
+const MIN_FLOORS = 3
+const MAX_FLOORS = 10
+
+/**
+ * 展示层楼高推导。
+ *
+ * pack 里超过 60 的 height 是占位值（同一批楼全写 100），直接拿来当米数会把中心区堆成一片高墙。
+ * 这里按「基底面积 ÷ 单层可建面积」反推层数，再乘等效层高（4 米含板厚）：
+ * 体量越大越高，同一片里谁更高的相对关系贴近真实，单栋也不会把整片天际线吃掉。
+ * 基底面积大 ≠ 一定高（体育馆、食堂），所以层数封顶 10 层（40 米），真实层数等 pack 补齐再放开。
+ */
 function heightForBuilding(building: Building): number {
   if (building.height <= 60) return building.height
-  const caps: Record<Building['category'], number> = {
-    dorm: 30,
-    academic: 30,
-    landscape: 10,
-    sports: 20,
-    service: 18,
-    admin: 28,
-    library: 40,
-    gate: 8,
-    canteen: 16,
-    poi: 12,
+  const [width = 0, depth = 0] = building.size ?? []
+  // 轮廓面积和 size 外包框取大值：footprint 缺角时外包框更接近整栋楼的实际占地；
+  // 围合式/连体楼（U 形、回字）外包框会虚高，按 0.2 折回单栋实占。
+  const boxArea = width * depth * 0.2
+  const baseArea = Math.max(polygonArea(building.footprint ?? []), boxArea)
+  const floors = clamp(Math.round(baseArea / FOOTPRINT_FLOOR_BUDGET), MIN_FLOORS, MAX_FLOORS)
+  return floors * FLOOR_HEIGHT_METERS
+}
+
+function polygonArea(points: Point[]): number {
+  let twice = 0
+  for (let index = 0; index < points.length; index += 1) {
+    const [x1, z1] = points[index]
+    const [x2, z2] = points[(index + 1) % points.length]
+    twice += x1 * z2 - x2 * z1
   }
-  return caps[building.category]
+  return Math.abs(twice) / 2
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
 }
 
 function polygonCentroid(points: Point[]): Point {

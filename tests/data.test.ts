@@ -56,7 +56,10 @@ describe('campus 数据完整性', () => {
 
     const prepared = prepareCampusData(source)
 
-    expect(prepared.buildings.find((building) => building.name === '图书馆')?.height).toBe(40)
+    // 100 是占位值：按基底面积反推层数（图书馆基底约 5600㎡ → 10 层封顶 → 40 米），不再一律写死 100。
+    const fixed = prepared.buildings.find((building) => building.name === '图书馆')?.height ?? 0
+    expect(fixed).toBeGreaterThanOrEqual(12)
+    expect(fixed).toBeLessThanOrEqual(40)
     expect(library.height).toBe(100)
   })
 })

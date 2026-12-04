@@ -664,7 +664,9 @@ export class CampusScene {
     this.camera.lookAt(target)
     this.camera.near = 5
     this.camera.far = Math.max(5000, farDistance * 4)
-    this.controls.maxDistance = Math.max(4200, farDistance * 3)
+    // 留 1.25 倍余量就够：原来是 3 倍还能拉到 4200，滚轮/双指一缩就退到看不清楼体量。
+    this.controls.maxDistance = Math.max(farDistance * 1.25, 1200)
+    this.controls.minDistance = 60
     this.controls.maxPolarAngle = Math.PI / 2.08
     this.camera.updateProjectionMatrix()
     this.controls.update()
@@ -675,7 +677,11 @@ export class CampusScene {
     if (!b) return
     const target = new THREE.Vector3(b.position[0], Math.max(8, b.height * 0.55), b.position[1])
     const footprintSize = Math.max(b.size[0], b.size[1])
-    const dist = Math.min(260, Math.max(45, footprintSize * 3.2 + b.height * 2))
+    // 距离跟着「楼有多高 + 占地多大」走：矮楼不用仰视，高楼也不会顶出画面。
+    const dist = Math.min(420, Math.max(70, footprintSize * 1.8 + b.height * 3))
+    // 缩放上下限按这栋楼放开，focusPoi / setOverviewCamera 会再重置回总览范围。
+    this.controls.minDistance = Math.max(40, b.height * 1.2)
+    this.controls.maxDistance = Math.max(dist * 3, 1600)
     this.controls.target.copy(target)
     this.camera.position.set(target.x - dist * 0.7, target.y + dist * 0.8, target.z + dist)
     this.camera.updateProjectionMatrix()
@@ -688,6 +694,8 @@ export class CampusScene {
     const poi = resolvedPoi(rawPoi, this.data.buildings)
     const target = new THREE.Vector3(...poi.position)
     const dist = Math.max(55, this.campusSize * 0.18)
+    this.controls.minDistance = 60
+    this.controls.maxDistance = Math.max(this.campusSize * 2, 1600)
     this.controls.target.copy(target)
     this.camera.position.set(target.x - dist * 0.7, target.y + dist * 0.8, target.z + dist)
     this.camera.updateProjectionMatrix()
