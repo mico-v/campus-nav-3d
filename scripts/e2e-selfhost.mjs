@@ -19,9 +19,19 @@ const skipBuild = process.argv.includes('--no-build')
 
 let server = null
 let dataDir = null
+let currentStep = 'init'
 
 function log(step, detail) {
   console.log(`[e2e] ✓ ${step}${detail ? `：${detail}` : ''}`)
+}
+
+function at(step) {
+  currentStep = step
+}
+
+function fail(step, reason) {
+  const oneLine = String(reason).split('\n').map((line) => line.trim()).filter(Boolean).join(' | ')
+  console.error(`[e2e] ✗ ${step}：${oneLine}`)
 }
 
 function run(command, args, options = {}) {
@@ -126,6 +136,7 @@ try {
   log('环境', `CORS_ORIGIN=${corsOrigin}`)
 
   // 1. 构建
+  at('build')
   if (skipBuild) {
     log('构建', '按 --no-build 跳过，复用已有 dist/')
   } else {
@@ -140,12 +151,16 @@ try {
   dataDir = await mkdtemp(join(tmpdir(), 'e2e-selfhost-'))
   log('临时数据目录', dataDir)
 
-  // 2. 起服务 + 3. health
+  // 2. 起服务
+  at('server')
   let runtime = await startServer()
+  // 3. health
+  at('health')
   const health = await waitHealth(runtime.base)
   log('起服务', `port=${runtime.port} health uptime=${health.uptime}s storage=${health.storage}`)
 
   // 4. 静态资源与缓存头
+  at('static')
   const home = await request(`${runtime.base}/`)
   assert(home.status === 200, `GET / 返回 ${home.status}`)
   assert(home.headers.get('content-type')?.includes('text/html'), `GET / content-type 不对：${home.headers.get('content-type')}`)
@@ -158,6 +173,7 @@ try {
   log('静态缓存', `GET / no-cache，${asset} immutable`)
 
   // 5. 跨域预检
+  at('cors')
   const allowed = await request(`${runtime.base}/api/packs`, { method: 'OPTIONS', headers: { Origin: expectedOrigin } })
   assert([200, 204].includes(allowed.status), `白名单预检返回 ${allowed.status}`)
   assert(allowed.headers.get('access-control-allow-origin') === expectedOrigin, `白名单预检未回显 Origin：${allowed.headers.get('access-control-allow-origin')}`)
@@ -166,6 +182,7 @@ try {
   log('跨域预检', `白名单 ${allowed.status} 回显 ${expectedOrigin}，恶意 403`)
 
   // 6. 鉴权 + 写入合法数据（从种子数据派生，避免手写 fixture 与 schema 漂移）
+  at('auth/write')
   const source = await request(`${runtime.base}/api/campus/usts-tianping`)
   assert(source.status === 200, `读取种子 pack 失败：${source.status} ${source.text}`)
   const seed = source.json()
@@ -192,9 +209,12 @@ try {
   log('鉴权写入', `匿名 401，带 token 200，标记 name=${marker} building=${buildingId}`)
 
   // 7. 重启后数据仍在
+  at('restart')
   await stopServer(runtime.child)
   runtime = await startServer()
+  at('restart-health')
   await waitHealth(runtime.base)
+  at('persist')
   const reloaded = await request(`${runtime.base}/api/campus/${packId}`)
   assert(reloaded.status === 200, `重启后 GET 返回 ${reloaded.status}：${reloaded.text}`)
   const after = reloaded.json()
@@ -204,13 +224,14 @@ try {
   log('重启持久化', `同一 DATA_DIR 下 name=${after.name}，building ${persisted.id}.name=${persisted.name}`)
 
   // 8. 收尾
+  at('cleanup')
   await stopServer(runtime.child)
   await rm(dataDir, { recursive: true, force: true })
   dataDir = null
   console.log('[e2e] all passed')
   process.exitCode = 0
 } catch (error) {
-  console.error(error instanceof Error ? error.stack : error)
+  fail(currentStep, error instanceof Error ? error.message : error)
   process.exitCode = 1
 } finally {
   if (server) await stopServer(server).catch(() => {})
