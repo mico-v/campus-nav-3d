@@ -109,7 +109,6 @@ export class IndoorPlanPanel {
   private issuesEl: HTMLDivElement | null = null
   private doorsEl: HTMLDivElement | null = null
   /** 门点圆点正在被拖：期间只重画舞台，不整块重建面板 */
-  private pointerDrag = false
   private connectorsEl: HTMLDivElement | null = null
   private state: PanelState = { buildingId: null, floorLevel: 0, mode: 'select', draft: [], selectedRoomId: null, dragging: null }
   private unsubscribe: (() => void) | null = null
@@ -165,10 +164,10 @@ export class IndoorPlanPanel {
     this.root?.querySelector<HTMLButtonElement>('#plan-finish-draft')?.addEventListener('click', () => this.commitDraft())
 
     this.unsubscribe = this.store.subscribe(() => {
-      // 拖动过程中 store 每动一次都会通知；此时全量 render 会重建 SVG，
+      // 拖动点拖动过程中 store 每动一次都会通知；此时全量 render 会重建 SVG，
       // 把 pointermove 的监听挂在已经被替换掉的节点上，拖动立刻断。
-      // 拖动中点只重画舞台，拖动结束再全量渲染。
-      if (this.state.dragging || this.pointerDrag) this.renderStage()
+      // 顶点拖动期间只重画舞台，拖动结束再全量渲染。
+      if (this.state.dragging) this.renderStage()
       else this.render()
     })
     this.pickInitialSelection()
@@ -501,6 +500,7 @@ export class IndoorPlanPanel {
         const buildingId = this.state.buildingId
         if (!buildingId) return
         const level = this.state.floorLevel
+        this.state.dragging = { index: -1 }
         const move = (moveEvent: PointerEvent) => {
           if (!this.svgEl) return
           const point = toWorld(this.svgEl, viewBox)(moveEvent)
@@ -508,9 +508,10 @@ export class IndoorPlanPanel {
           this.renderStage()
         }
         const up = () => {
+          this.state.dragging = null
           window.removeEventListener('pointermove', move)
           window.removeEventListener('pointerup', up)
-          this.renderDoors()
+          this.render()
         }
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', up)
