@@ -31,6 +31,10 @@
 ## PR 纪律
 
 - 一个切片一个 PR，标题写清切片编号；正文贴验收结果（本地或 CNB 构建链接）。
+- 开 PR 用 `cnb pulls post-pull`（**没有 `pulls create` 这个子命令**）：`export CNB_TOKEN="$(cat ~/.config/cnb/token)"` 后
+  `cnb pulls post-pull --repo mico-v/campus-nav-3d --base main --head <分支> --title "…（#issue）" --body-file <文件>`；
+  合 PR 用 `cnb pulls merge-pull --repo … --number N --merge-style squash --commit-title "…（#issue）"`。
+  API 等价：`POST /-/pulls`（body `{title,head,base,body}`）与 `PUT/POST` 合并端点。别再因为「CLI 没这个子命令」停住——换 `post-pull` 或直接打 API。
 - 提交信息走 conventional commits，scope 用目录或模块名（`fix(editor):`、`feat(pack):`）。
 - 不夹带格式化、不改无关文件；确实需要顺手修就单开一个 `chore` PR。
 - 审查只回答三件事：对不对、越没越界、测够没测够。
