@@ -292,11 +292,33 @@ button.tool.active {
   pointer-events: none;
 }
 
-.form-host {
+.side-host {
   width: 330px;
   flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   background: var(--panel);
   border-left: 1px solid var(--line);
+}
+.side-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 10px 0;
+}
+.side-tabs .tool.tab {
+  flex: 1;
+  border-radius: 6px 6px 0 0;
+}
+.side-tabs .tool.tab.active {
+  background: var(--surface-2, #1f2430);
+  color: var(--text, #f8fafc);
+}
+.form-host,
+.indoor-host {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 14px;
 }
@@ -570,8 +592,7 @@ button.tool.small {
 
 /* ── 室内平面面板 ───────────────────────────────────────────── */
 .indoor-plan {
-  border-top: 1px solid var(--line);
-  padding: 10px 12px 14px;
+  padding: 0 0 14px;
   display: flex;
   flex-direction: column;
   gap: 8px;

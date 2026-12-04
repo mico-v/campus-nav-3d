@@ -181,6 +181,16 @@ export class IndoorPlanPanel {
     this.root = null
   }
 
+  /** 主编辑器选中建筑时，平面跟着跳到同一栋楼、同一层；房间选择由 focusRoom 接管。 */
+  focusBuilding(index: number, level: number): void {
+    const building = this.store.data.buildings[index]
+    if (!building) return
+    this.state.buildingId = building.id
+    this.state.floorLevel = level
+    this.state.selectedRoomId = null
+    this.render()
+  }
+
   /** 主编辑器选中房间时，平面跟着跳过去 */
   focusRoom(selection: Extract<Selection, { kind: 'room' }>): void {
     this.state.buildingId = selection.buildingId

@@ -162,6 +162,7 @@ async function boot(): Promise<void> {
           <button class="tool view active" data-view="2d">2D 编辑</button>
           <button class="tool view" data-view="3d">3D 检查</button>
           <button class="tool" id="btn-focus">聚焦选中</button>
+          <button class="tool" id="btn-open-indoor" title="从当前建筑进入室内平面；未选中时进入第一栋有楼层的建筑">室内平面</button>
           <button class="tool" id="btn-topdown">顶视图</button>
           <label class="lock-toggle"><input type="checkbox" id="three-edit" /> 3D 地面编辑</label>
         </div>
@@ -179,7 +180,14 @@ async function boot(): Promise<void> {
         <div class="scene-host" id="scene-host" hidden>
           <div class="scene-hint">左键拖动选中对象 · 右键/中键平移 · 拖动编辑与相机轨道已分离</div>
         </div>
-        <div class="form-host" id="form-host"></div>
+        <div class="side-host">
+          <div class="side-tabs" role="tablist" aria-label="右侧编辑面板">
+            <button class="tool tab active" id="tab-form" type="button" role="tab" aria-selected="true" aria-controls="form-host">对象表单</button>
+            <button class="tool tab" id="tab-indoor" type="button" role="tab" aria-selected="false" aria-controls="indoor-host">室内平面</button>
+          </div>
+          <div class="form-host" id="form-host"></div>
+          <div class="indoor-host" id="indoor-host" hidden></div>
+        </div>
       </div>
       <div class="toast" id="toast"></div>
       <div class="validation-output" id="validation-output" hidden></div>
@@ -199,6 +207,9 @@ async function boot(): Promise<void> {
 
   const canvasHost = app.querySelector<HTMLDivElement>('#canvas-host')!
   const formHost = app.querySelector<HTMLDivElement>('#form-host')!
+  const indoorHost = app.querySelector<HTMLDivElement>('#indoor-host')!
+  const btnTabForm = app.querySelector<HTMLButtonElement>('#tab-form')!
+  const btnTabIndoor = app.querySelector<HTMLButtonElement>('#tab-indoor')!
   const btnSave = app.querySelector<HTMLButtonElement>('#btn-save')!
   const btnTokenToggle = app.querySelector<HTMLButtonElement>('#btn-token-toggle')!
   const tokenRow = app.querySelector<HTMLDivElement>('#token-row')!
@@ -526,10 +537,39 @@ async function boot(): Promise<void> {
     if (event.key === 'Escape') { structureSearch.value = ''; structureSearchResults.hidden = true }
   })
 
+  const openIndoorFor = (buildingIndex: number, level: number): void => {
+    setSideTab('indoor')
+    indoorPlan.focusBuilding(buildingIndex, level)
+    showToast('已进入室内平面：选楼层 / 房间，再拖点或表单编辑', 'ok')
+  }
+
+  app.querySelector<HTMLButtonElement>('#btn-open-indoor')?.addEventListener('click', () => {
+    const selection = store.selection
+    if (selection?.kind === 'building') {
+      openIndoorFor(selection.index, store.activeFloor)
+      return
+    }
+    if (selection?.kind === 'room') {
+      setSideTab('indoor')
+      indoorPlan.focusRoom(selection)
+      showToast('已定位到当前房间的室内平面', 'ok')
+      return
+    }
+    const index = store.data.buildings.findIndex((building) => (building.floors?.length ?? 0) > 0)
+    if (index < 0) {
+      showToast('当前数据没有带楼层的建筑；先选中建筑并建模楼层', 'err')
+      return
+    }
+    store.select({ kind: 'building', index })
+    openIndoorFor(index, store.activeFloor)
+  })
 
   store.subscribe(() => {
     canvas.requestRender()
     form.render()
+    const selection = store.selection
+    if (selection?.kind === 'building') indoorPlan.focusBuilding(selection.index, store.activeFloor)
+    else if (selection?.kind === 'room') indoorPlan.focusRoom(selection)
     // 3D 重建开销大：仅在该视图可见时同步，隐藏期间的改动在切换视图时补齐。
     requestSceneSync()
     request3dRender()
@@ -537,12 +577,26 @@ async function boot(): Promise<void> {
   })
 
   /**
-   * 室内平面面板：挂在右侧表单区，独立坐标系、独立小模式（选中/新描/拖点），
-   * 不接管主画布的绘制状态机。编辑后端不可用时进只读模式。
+   * 右侧两个独立宿主：表单会整块重建，室内平面放自己的容器才不会被冲掉。
+   * 室内平面用独立坐标系和小模式（选中/新描/拖点），不接管主画布状态机。
    */
+  const setSideTab = (tab: 'form' | 'indoor'): void => {
+    formHost.hidden = tab !== 'form'
+    indoorHost.hidden = tab !== 'indoor'
+    btnTabForm.classList.toggle('active', tab === 'form')
+    btnTabIndoor.classList.toggle('active', tab === 'indoor')
+    btnTabForm.setAttribute('aria-selected', String(tab === 'form'))
+    btnTabIndoor.setAttribute('aria-selected', String(tab === 'indoor'))
+    statusBar.textContent = tab === 'indoor'
+      ? '室内平面 · 选中建筑 → 楼层 → 房间 → 拖点或表单编辑'
+      : `${canvas.getMode()} · 2D 几何编辑`
+  }
+  btnTabForm.addEventListener('click', () => setSideTab('form'))
+  btnTabIndoor.addEventListener('click', () => setSideTab('indoor'))
+
   const indoorPlan = new IndoorPlanPanel({
     store,
-    host: formHost,
+    host: indoorHost,
     toast: (message: string) => showToast(message, 'err'),
     onSelect: (selection: Selection) => {
       if (selection) store.select(selection)
