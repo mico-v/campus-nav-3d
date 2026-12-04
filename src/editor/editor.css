@@ -727,6 +727,57 @@ button.tool.small {
   background: var(--accent-soft, #2b3550);
   color: var(--fg, #e8ecf4);
 }
+.indoor-plan-connectors {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 6px 8px;
+  font-size: 11px;
+  color: #c9d4e3;
+  max-height: 132px;
+  overflow: auto;
+}
+.indoor-plan-connectors .connector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.indoor-plan-connectors .connector-count {
+  opacity: 0.6;
+}
+.indoor-plan-connectors .connector-empty {
+  opacity: 0.55;
+  padding: 2px 0 4px;
+}
+.indoor-plan-connectors .connector-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+.indoor-plan-connectors .connector-ends {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+.indoor-plan-connectors .connector-del {
+  border: none;
+  background: transparent;
+  color: #ff8a8a;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+.indoor-plan-connectors .connector-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.indoor-plan-connectors .connector-add-ends {
+  flex: 1;
+  opacity: 0.6;
+}
+
 .indoor-plan-issues {
   display: flex;
   flex-direction: column;

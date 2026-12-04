@@ -7,8 +7,23 @@
  * 模式：面板内自己的三个小模式（选中 / 新描 / 拖点），与主编辑器的 select/reshape 无关。
  */
 import type { CampusData } from '../data/campusData.ts'
+
+/** 竖向交通的中文名，只用于面板显示。 */
+const CONNECTOR_LABEL: Record<FloorConnectorKind, string> = { stairs: '楼梯', elevator: '电梯', ramp: '坡道' }
+
+/** 给新连接挑一个没被占用的 id：<楼>-<类型>-<序号>。 */
+function nextConnectorId(data: CampusData, buildingId: string): string {
+  const taken = new Set(listConnectors(data).map((c) => c.id))
+  for (let i = 1; i < 1000; i += 1) {
+    const id = `${buildingId}-connector-${i}`
+    if (!taken.has(id)) return id
+  }
+  return `${buildingId}-connector-${Date.now()}`
+}
 import type { CampusFloor } from '../../packages/campus-schema/src/index.ts'
 import { floorPlan, isValidRing, ringCenter, ringToPath, type PlanGeometry } from './planView.ts'
+import { addConnector, deleteConnector, listConnectors, updateConnector } from './connectorOps.ts'
+import { FLOOR_CONNECTOR_KINDS, type FloorConnector, type FloorConnectorKind } from '../data/pack-schema.ts'
 import {
   addRoom,
   findBuilding,
@@ -81,6 +96,7 @@ export class IndoorPlanPanel {
   private treeEl: HTMLDivElement | null = null
   private stageEl: HTMLDivElement | null = null
   private issuesEl: HTMLDivElement | null = null
+  private connectorsEl: HTMLDivElement | null = null
   private state: PanelState = { buildingId: null, floorLevel: 0, mode: 'select', draft: [], selectedRoomId: null, dragging: null }
   private unsubscribe: (() => void) | null = null
   private svgEl: SVGSVGElement | null = null
@@ -114,6 +130,7 @@ export class IndoorPlanPanel {
            <button class="tool danger" id="plan-remove-room">删除房间</button>
            <button class="tool" id="plan-finish-draft" hidden>完成描点</button>
          </div>
+         <div class="indoor-plan-connectors" id="indoor-plan-connectors"></div>
          <div class="indoor-plan-issues" id="indoor-plan-issues"></div>
        </section>`,
     )
@@ -122,6 +139,7 @@ export class IndoorPlanPanel {
     this.treeEl = this.host.querySelector<HTMLDivElement>('#indoor-plan-tree')
     this.stageEl = this.host.querySelector<HTMLDivElement>('#indoor-plan-stage')
     this.issuesEl = this.host.querySelector<HTMLDivElement>('#indoor-plan-issues')
+    this.connectorsEl = this.host.querySelector<HTMLDivElement>('#indoor-plan-connectors')
 
     this.root?.querySelectorAll<HTMLButtonElement>('[data-plan-mode]').forEach((button) => {
       button.addEventListener('click', () => this.setMode(button.dataset.planMode as PlanMode))
@@ -276,6 +294,7 @@ export class IndoorPlanPanel {
     if (!this.root || !this.treeEl || !this.stageEl) return
     this.renderTree()
     this.renderStage()
+    this.renderConnectors()
     this.renderIssues()
   }
 
@@ -456,6 +475,106 @@ export class IndoorPlanPanel {
     svgEl.addEventListener('click', (event) => this.handleStageClick(event as MouseEvent))
     this.stageEl.innerHTML = ''
     this.stageEl.append(svgEl)
+  }
+
+  /**
+   * 竖向交通（楼梯 / 电梯 / 坡道）：当前建筑的连接表，可就地改类型、增删。
+   * 以前这块只有数据模型没有入口，等于编辑器里改不了。
+   */
+  private renderConnectors(): void {
+    const host = this.connectorsEl
+    if (!host) return
+    const buildingId = this.state.buildingId
+    if (!buildingId) {
+      host.innerHTML = ''
+      return
+    }
+    const data = this.store.data
+    const rows = listConnectors(data).filter((c) => c.from.building === buildingId || c.to.building === buildingId)
+    const buildingName = (id: string) => data.buildings.find((b) => b.id === id)?.name ?? id
+    const levels = ((this.currentBuilding() as { floors?: CampusFloor[] } | null)?.floors ?? [])
+      .map((f) => f.level)
+      .sort((a, b) => a - b)
+    const hasTwoFloors = levels.length >= 2
+    const low = hasTwoFloors ? levels[0] : 0
+    const high = hasTwoFloors ? levels[levels.length - 1] : 0
+    const levelHint = hasTwoFloors
+      ? `本楼 ${low}F → ${high}F`
+      : levels.length === 1
+        ? `本楼只有 ${low}F，先加一层再连竖向交通`
+        : '这栋楼还没有楼层，先建楼层再连竖向交通'
+
+    const parts: string[] = [
+      `<div class="connector-head"><span>竖向交通</span><span class="connector-count">${rows.length}</span></div>`,
+    ]
+    if (!rows.length) {
+      parts.push('<div class="connector-empty">还没有楼梯 / 电梯 / 坡道</div>')
+    }
+    for (const c of rows) {
+      const kindOptions = FLOOR_CONNECTOR_KINDS.map(
+        (k) => `<option value="${k}"${k === c.kind ? ' selected' : ''}>${CONNECTOR_LABEL[k]}</option>`,
+      ).join('')
+      parts.push(
+        `<div class="connector-row" data-connector="${escapeHtml(c.id)}">
+           <select class="connector-kind" data-connector-kind="${escapeHtml(c.id)}">${kindOptions}</select>
+           <span class="connector-ends">${escapeHtml(buildingName(c.from.building))} ${c.from.level}F → ${escapeHtml(buildingName(c.to.building))} ${c.to.level}F</span>
+           <button class="connector-del" data-connector-del="${escapeHtml(c.id)}" title="删除">×</button>
+         </div>`,
+      )
+    }
+    parts.push(
+      `<div class="connector-add">
+         <select id="connector-new-kind">${FLOOR_CONNECTOR_KINDS.map((k) => `<option value="${k}">${CONNECTOR_LABEL[k]}</option>`).join('')}</select>
+         <span class="connector-add-ends">${levelHint}</span>
+         <button id="connector-add"${hasTwoFloors ? '' : ' disabled'}>新增</button>
+       </div>`,
+    )
+    host.innerHTML = parts.join('')
+
+    host.querySelectorAll<HTMLSelectElement>('[data-connector-kind]').forEach((select) => {
+      select.addEventListener('change', () => {
+        const id = select.dataset.connectorKind
+        if (!id) return
+        const next = select.value
+        let ok = false
+        this.update(`改竖向交通 ${id} 类型`, (d) => {
+          ok = updateConnector(d, id, { kind: next as FloorConnectorKind })
+        })
+        if (!ok) this.toast('这个类型改不了（只收楼梯 / 电梯 / 坡道）')
+        this.render()
+      })
+    })
+
+    host.querySelectorAll<HTMLButtonElement>('[data-connector-del]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const id = button.dataset.connectorDel
+        if (!id) return
+        this.update(`删除竖向交通 ${id}`, (d) => {
+          deleteConnector(d, id)
+        })
+        this.render()
+      })
+    })
+
+    host.querySelector<HTMLButtonElement>('#connector-add')?.addEventListener('click', () => {
+      const kind = (host.querySelector<HTMLSelectElement>('#connector-new-kind')?.value ?? 'stairs') as FloorConnectorKind
+      if (!hasTwoFloors) {
+        this.toast(levels.length === 1 ? '这栋楼只有一层，先加楼层再连竖向交通' : '这栋楼还没有楼层，先建楼层再连竖向交通')
+        return
+      }
+      const id = nextConnectorId(this.store.data, buildingId)
+      let created: FloorConnector | null = null
+      this.update(`新增竖向交通 ${id}`, (d) => {
+        created = addConnector(d, {
+          id,
+          kind,
+          from: { building: buildingId, level: low },
+          to: { building: buildingId, level: high },
+        })
+      })
+      if (!created) this.toast('新增失败：这条连接不合法')
+      this.render()
+    })
   }
 
   private renderIssues(): void {

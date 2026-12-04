@@ -35,6 +35,7 @@ const GEOMETRY_KEYS = [
   'fields',
   'trees',
   'pois',
+  'connectors',
   'roadNetwork',
 ] as const
 

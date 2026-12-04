@@ -1,5 +1,6 @@
 import packDataJson from '../../packs/usts-tianping/campus.json'
 import packMetaJson from '../../packs/usts-tianping/pack.json'
+import type { FloorConnector } from './pack-schema'
 import { migrateCampusData } from '../../packages/campus-schema/src/migrate'
 import { normalizeCampusData } from './roadNormalization'
 import { validateCampusDataValue } from './campusValidation'
@@ -129,6 +130,8 @@ export interface MapDataset {
   fields: FieldArea[]
   trees: [number, number][]
   pois: PoiMarker[]
+  /** M2-A 的竖向/连廊连接（楼梯/电梯/坡道）。编辑器可增删改，校验通过后随 pack 一起存。 */
+  connectors?: FloorConnector[]
 }
 
 /** Backwards-compatible name used by the editor and renderer. */

@@ -116,6 +116,28 @@ describe('pack 读写：GET 合并 / PUT 拆分', () => {
     expect(backupDir.startsWith(dir)).toBe(true)
     expect(originalPack.length).toBeGreaterThan(0)
   })
+
+  it('竖向交通存进 pack 再读回来仍在，position 跟着 bounds 归一化', async () => {
+    const data = minimalData()
+    data.connectors = [
+      { id: 'b1-lift-1', kind: 'elevator', from: { building: 'b1', level: 1 }, to: { building: 'b1', level: 2 }, position: [20, 10] },
+    ]
+    await savePackCampusData(packPath, campusPath, backupDir, data, '2026-11-19T00:00:00.000Z')
+
+    // 几何必须落在 campus.json，不能留在 pack 上
+    const pack = JSON.parse(await readFile(packPath, 'utf8'))
+    expect('connectors' in pack).toBe(false)
+    const geometry = JSON.parse(await readFile(campusPath, 'utf8'))
+    expect(geometry.connectors).toHaveLength(1)
+
+    const back = await loadPackCampusData(packPath, campusPath)
+    const restored = (back.connectors as Array<Record<string, unknown>> | undefined)?.[0]
+    expect(restored?.id).toBe('b1-lift-1')
+    expect(restored?.kind).toBe('elevator')
+    expect(restored?.from).toEqual({ building: 'b1', level: 1 })
+    // 编辑器坐标 → pack 坐标要减去 bounds 原点，存回时再加回来，净结果应与输入一致
+    expect(restored?.position).toEqual([20, 10])
+  })
 })
 
 /**

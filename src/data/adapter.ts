@@ -10,7 +10,7 @@ import type { CampusPack, CampusPackMeta, RoadEdge } from '../../packages/campus
 import { validateCampusPack } from '../../packages/campus-schema/src/index'
 import { createDefaultCampusData } from './campusData'
 import { createRemoteDataSource } from './remote-source'
-import type { CanonicalCampusData, Building } from './campusData'
+import type { CanonicalCampusData, Building, MapDataset } from './campusData'
 
 export interface CampusDataSource {
   readonly kind: 'static' | 'remote'
@@ -25,8 +25,8 @@ function clone<T>(value: T): T {
 }
 
 /** 把现有默认数据包装成 campus-pack/2 结构；不改动 campusData.ts 的内容与导出。 */
-function buildStaticPack(): CampusPack {
-  const data: CanonicalCampusData = createDefaultCampusData()
+function buildStaticPack(source?: MapDataset): CampusPack {
+  const data = (source ?? createDefaultCampusData()) as CanonicalCampusData
   return {
     ...(packMetaJson as CampusPackMeta),
     zones: data.zones.map((zone) => ({
@@ -38,6 +38,8 @@ function buildStaticPack(): CampusPack {
       size: zone.size,
       color: zone.color,
     })),
+    // 竖向交通挂在 pack 顶层；漏掉这行编辑器存进去的连接会被静默丢弃。
+    ...(data.connectors !== undefined ? { connectors: data.connectors } : {}),
     buildings: data.buildings.map((building) => ({
       id: building.id,
       name: building.name,
@@ -171,6 +173,9 @@ export function toCampusData(pack: CampusPack): CanonicalCampusData {
       footprint: f.footprint,
     })),
     trees: (pack.trees ?? []).map((t) => t.at),
+    ...((pack as { connectors?: CanonicalCampusData['connectors'] }).connectors !== undefined
+      ? { connectors: (pack as { connectors?: CanonicalCampusData['connectors'] }).connectors }
+      : {}),
     pois: (pack.pois ?? []).map((p) => ({
       id: p.id,
       name: p.name,
@@ -196,6 +201,8 @@ export function toCampusData(pack: CampusPack): CanonicalCampusData {
 /** 仅供契约测试注入失败场景；不属于 CampusDataSource 公开接口。 */
 export const __adapterTestHooks = {
   buildPack: buildStaticPack,
+  /** 测试用：把给定数据走生产同一条序列化路径打成 pack。 */
+  buildPackFrom: (data: MapDataset) => buildStaticPack(clone(data)),
 }
 
 export function createStaticDataSource(): CampusDataSource {

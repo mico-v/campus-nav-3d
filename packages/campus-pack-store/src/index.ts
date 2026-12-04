@@ -87,7 +87,7 @@ const SNAPSHOT_FILE = 'snapshot.json'
 /** pack.json 里的元信息字段 */
 const META_KEYS = ['name', 'crs', 'origin', 'bounds', 'units', 'license', 'attribution'] as const
 /** campus.json 里的几何字段 */
-const GEOMETRY_KEYS = ['zones', 'buildings', 'roadNetwork', 'roads', 'pois', 'trees', 'waters', 'fields'] as const
+const GEOMETRY_KEYS = ['zones', 'buildings', 'roadNetwork', 'roads', 'pois', 'connectors', 'trees', 'waters', 'fields'] as const
 
 function pickKeys(source: UnknownRecord, keys: readonly string[]): UnknownRecord {
   const picked: UnknownRecord = {}
@@ -249,6 +249,15 @@ function shiftGeometry(geometry: UnknownRecord, dx: number, dz: number): Unknown
         }
         copy.interior = interior
       }
+      return copy
+    })
+  }
+
+  if (Array.isArray(next.connectors)) {
+    next.connectors = next.connectors.map((connector) => {
+      if (!isRecord(connector)) return connector
+      const copy: UnknownRecord = { ...connector }
+      if (isPointPair(connector.position)) copy.position = shiftPoint(connector.position, dx, dz)
       return copy
     })
   }
