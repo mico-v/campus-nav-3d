@@ -222,14 +222,27 @@ function packToLegacyData(data: unknown, meta: unknown): CampusData {
     footprint: field.footprint as [number, number][],
   }))
   const packPois: PoiMarker[] = pack.pois!.map((poi) => {
-    const raw = (rawPois.get(poi.id) ?? {}) as Record<string, unknown> & { kind?: string; tags?: string[]; elevation?: number }
+    const raw = (rawPois.get(poi.id) ?? {}) as Record<string, unknown> & {
+      kind?: string
+      tags?: string[]
+      elevation?: number
+      floor?: number
+      position?: unknown
+    }
     const at = poi.at!
+    const elevation = typeof raw.elevation === 'number' && Number.isFinite(raw.elevation)
+      ? raw.elevation
+      : Array.isArray(raw.position) && raw.position.length === 3 && typeof raw.position[1] === 'number' && Number.isFinite(raw.position[1])
+        ? raw.position[1]
+        : typeof raw.floor === 'number' && Number.isFinite(raw.floor)
+          ? raw.floor * 4
+          : 0
     return {
       id: poi.id,
       name: poi.name,
       aliases: normalizedAliases(raw.aliases, raw.alias),
       kind: (typeof raw.kind === 'string' ? raw.kind : raw.tags?.includes('gate') ? 'gate' : 'landmark') as PoiMarker['kind'],
-      position: [at[0], at[1], typeof raw.elevation === 'number' ? raw.elevation : 0] as [number, number, number],
+      position: [at[0], elevation, at[1]] as [number, number, number],
       color: raw.color as string | undefined,
       sourceBuildingId: typeof raw.building === 'string' ? raw.building : undefined,
       info: typeof raw.info === 'string' ? raw.info : Array.isArray(raw.tags) ? raw.tags[0] : undefined,
@@ -260,6 +273,7 @@ function packToLegacyData(data: unknown, meta: unknown): CampusData {
       }
     }
   }
+  const rawConnectors = (data as { connectors?: FloorConnector[] })?.connectors
 
   return {
     name: String((meta as Record<string, unknown>).name),
@@ -273,9 +287,9 @@ function packToLegacyData(data: unknown, meta: unknown): CampusData {
     waters,
     fields,
     trees: pack.trees!.map((tree) => tree.at as [number, number]),
-    // pack 的 POI 带 at/level/tags 等字段；编辑器按位置与可选信息读取这里的一份即可，
-    // 不给渲染层凭空造新 POI。位置补上第三维高度，POI kind 由 tags 回落。
+    // pack 的 POI 带 at/level/tags 等字段；编辑器与三维渲染统一按 [x, y(高度), z] 消费 position。
     pois: [...packPois, ...indoorPois],
+    ...(Array.isArray(rawConnectors) ? { connectors: rawConnectors } : {}),
     roadNetwork: {
       nodes: network.nodes.map((node) => ({
         id: node.id,

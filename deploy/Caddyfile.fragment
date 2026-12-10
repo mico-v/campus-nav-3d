@@ -33,21 +33,22 @@
 		@hashed path /assets/*
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 
-		@html path *.html /
+		@html path *.html / /demo /demo/ /editor /editor/ /plan /plan/
 		header @html Cache-Control "no-cache"
 
-		@other not path /assets/* *.html /
+		@other not path /assets/* *.html / /demo /demo/ /editor /editor/ /plan /plan/
 		header @other Cache-Control "public, max-age=300, must-revalidate"
 
-		# 前端是 SPA，404 回落到 index.html
-		try_files {path} /index.html
+		# 支持 /editor -> editor.html 等多入口别名，其余路径 SPA 回落到 index.html
+		try_files {path} {path}.html /index.html
 		file_server
 	}
 
 	header {
-		# 证明确实经过边缘节点：验收脚本靠这个判断是否走了 CDN
+		# 证明确实经过边缘节点，且告知前端同源 /api/* 在线
 		-X-Powered-By
 		X-Served-By "campus-nav-edge"
+		X-Campus-Api "1"
 	}
 }
 

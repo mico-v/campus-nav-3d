@@ -41,9 +41,9 @@ export async function loadCampus(): Promise<CampusData> {
 }
 
 /** Persist campus data via the backend. Throws Error with the server message on failure. */
-export async function saveCampus(data: CampusData, writable: boolean): Promise<SaveResponse> {
-  // writable 来自 /api/health：后端开了写权限但我们没 token 时，先拦下，别发一个必然 401 的请求
-  if (writable && !apiToken()) throw new Error(NEED_TOKEN_HINT)
+export async function saveCampus(data: CampusData, writable: boolean, authRequired = writable): Promise<SaveResponse> {
+  // writable 且 authRequired 来自 /api/health：后端要求令牌但我们没填时，先拦下，别发一个必然 401 的请求
+  if (writable && authRequired && !apiToken()) throw new Error(NEED_TOKEN_HINT)
   const response = await fetch(apiUrl(ENDPOINT), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...authHeaders('PUT') },

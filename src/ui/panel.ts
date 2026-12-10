@@ -28,11 +28,13 @@ export function searchEntities(data: CampusData, query: string): Array<{ kind: '
   const normalized = query.trim().toLocaleLowerCase()
   if (!normalized) return []
   const buildings = data.buildings.flatMap((b, index) => {
-    const haystack = `${b.name} ${b.id} ${b.category}`.toLocaleLowerCase()
+    const aliases = (b.aliases ?? []).join(' ')
+    const haystack = `${b.name} ${b.id} ${b.category} ${aliases}`.toLocaleLowerCase()
     return haystack.includes(normalized) ? [{ kind: 'building' as const, index, id: b.id, name: b.name, subtitle: `建筑 · ${b.category}` }] : []
   })
   const pois = data.pois.flatMap((poi) => {
-    const haystack = `${poi.name} ${poi.id} ${poi.kind}`.toLocaleLowerCase()
+    const aliases = (poi.aliases ?? []).join(' ')
+    const haystack = `${poi.name} ${poi.id} ${poi.kind} ${aliases}`.toLocaleLowerCase()
     return haystack.includes(normalized) ? [{ kind: 'poi' as const, id: poi.id, name: poi.name, subtitle: `地标 · ${poi.kind}` }] : []
   })
   return [...buildings, ...pois]
@@ -42,13 +44,13 @@ export function renderFilterChips(container: HTMLElement, active: EntityFilter):
   container.innerHTML = ENTITY_FILTERS.map((filter) => `<button type="button" class="chip${filter.key === active ? ' active' : ''}" data-filter="${filter.key}" aria-pressed="${filter.key === active}">${filter.label}</button>`).join('')
 }
 
-function entityItems(data: CampusData): Array<{ kind: 'building' | 'poi'; index?: number; id: string; name: string; subtitle: string; category: string }> {
+function entityItems(data: CampusData): Array<{ kind: 'building' | 'poi'; index?: number; id: string; name: string; subtitle: string; category: string; aliases: string }> {
   return [
     ...data.buildings.map((b, index) => {
       const fields = buildingFields(data, b)
-      return { kind: 'building' as const, index, id: fields.id, name: fields.name, subtitle: `${fields.category} · ${fields.zone}`, category: b.category }
+      return { kind: 'building' as const, index, id: fields.id, name: fields.name, subtitle: `${fields.category} · ${fields.zone}`, category: b.category, aliases: (b.aliases ?? []).join(' ') }
     }),
-    ...data.pois.map((poi) => ({ kind: 'poi' as const, id: poi.id, name: poi.name, subtitle: `地标 · ${poi.kind}`, category: poi.kind })),
+    ...data.pois.map((poi) => ({ kind: 'poi' as const, id: poi.id, name: poi.name, subtitle: `地标 · ${poi.kind}`, category: poi.kind, aliases: (poi.aliases ?? []).join(' ') })),
   ]
 }
 
@@ -63,7 +65,7 @@ export function filterEntities<T extends FilterableEntity>(items: T[], filter: E
 
 export function renderEntityList(data: CampusData, selected: EntitySelection | null, container: HTMLElement, query = '', filter: EntityFilter = 'all'): void {
   const normalized = query.trim().toLocaleLowerCase()
-  const items = filterEntities(entityItems(data), filter).filter((item) => !normalized || `${item.name} ${item.id} ${item.subtitle}`.toLocaleLowerCase().includes(normalized))
+  const items = filterEntities(entityItems(data), filter).filter((item) => !normalized || `${item.name} ${item.id} ${item.subtitle} ${item.aliases}`.toLocaleLowerCase().includes(normalized))
   container.innerHTML = items.map((item) => {
     const active = selected?.kind === item.kind && (item.kind === 'building' ? selected.index === item.index : selected.id === item.id)
     return `<button type="button" class="entity-item${active ? ' selected' : ''}" data-kind="${item.kind}" ${item.kind === 'building' ? `data-index="${item.index}"` : `data-id="${escapeHtml(item.id)}"`}>
@@ -84,7 +86,11 @@ export function renderBuildingFields(fields: BuildingDetailFields): string {
     ['室内入口', fields.entrance],
     ['设施', fields.facilitySummary],
   ]
-  return `<h3 class="detail-building-title">${escapeHtml(fields.name)}</h3><p class="detail-meta">建筑 · ${escapeHtml(fields.category)} · ${escapeHtml(fields.zone)}</p><p class="detail-fact">${escapeHtml(fields.info)}</p><dl class="detail-facts-building">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`
+  const enterLevel = fields.entranceLevel ?? fields.floors[0]?.level
+  const indoorAction = fields.floors.length > 0 && enterLevel !== undefined
+    ? `<div class="detail-indoor-actions"><button type="button" class="detail-enter-indoor" data-enter-level="${enterLevel}">进入室内楼层（${escapeHtml(fields.floorSummary)}）</button></div>`
+    : ''
+  return `<h3 class="detail-building-title">${escapeHtml(fields.name)}</h3><p class="detail-meta">建筑 · ${escapeHtml(fields.category)} · ${escapeHtml(fields.zone)}</p><p class="detail-fact">${escapeHtml(fields.info)}</p>${indoorAction}<dl class="detail-facts-building">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`
 }
 
 export function renderDetails(data: CampusData, selected: EntitySelection | null, container: HTMLElement): void {

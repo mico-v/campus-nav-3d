@@ -10,7 +10,7 @@ object UrlPolicy {
     const val ENTRY_URL = "https://map.mioc.cc/demo.html?shell=1"
 
     /** 介绍页、计划书、编辑器只部署在 Pages，不进原生壳。 */
-    private val NON_APP_PATHS = setOf("/", "/index.html", "/plan.html", "/editor.html")
+    private val NON_APP_PATHS = setOf("/", "/index.html", "/plan.html", "/editor.html", "/plan", "/editor")
 
     private val INTERNAL_HOSTS = setOf("map.mioc.cc", "www.map.mioc.cc")
     private val ALLOWED_SCHEMES = setOf("https", "http")

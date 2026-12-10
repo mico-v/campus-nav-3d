@@ -19,6 +19,7 @@ DATA_DIR="${DATA_DIR:-/var/lib/campus-nav/data}"
 RELEASES_KEEP="${RELEASES_KEEP:-5}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:18083/api/health}"
 SERVICE="${SERVICE:-campus-nav}"
+SKIP_RESTART="${SKIP_RESTART:-0}"
 DRY_RUN=0
 SKIP_BUILD=0
 
@@ -66,7 +67,9 @@ rollback() {
   if [ -n "$PREV_TARGET" ] && [ -e "$PREV_TARGET" ]; then
     run ln -sfn "$PREV_TARGET" "$CURRENT_LINK.tmp"
     run mv -Tf "$CURRENT_LINK.tmp" "$CURRENT_LINK"
-    run systemctl restart "$SERVICE"
+    if [ "$SKIP_RESTART" != 1 ]; then
+      run systemctl restart "$SERVICE"
+    fi
     if health_check; then
       log "已回滚到 $PREV_TARGET（服务恢复）"
     else
@@ -86,7 +89,7 @@ on_error() {
 }
 trap on_error ERR
 
-log "APP_DIR=$APP_DIR RELEASE=$RELEASE_ID DRY_RUN=$DRY_RUN SKIP_BUILD=$SKIP_BUILD"
+log "APP_DIR=$APP_DIR RELEASE=$RELEASE_ID DRY_RUN=$DRY_RUN SKIP_BUILD=$SKIP_BUILD SKIP_RESTART=$SKIP_RESTART"
 
 # 1) 构建
 if [ "$SKIP_BUILD" = 0 ]; then
@@ -122,12 +125,16 @@ run mv -Tf "$CURRENT_LINK.tmp" "$CURRENT_LINK"
 run ln -sfn "$CURRENT_LINK" "$APP_DIR/dist"
 
 # 4) 重启并健康检查
-log "重启 $SERVICE"
-run systemctl restart "$SERVICE"
-if health_check; then
-  log "健康检查通过：$HEALTH_URL"
+if [ "$SKIP_RESTART" = 1 ] && [ "$DRY_RUN" = 0 ]; then
+  log "跳过服务重启与健康检查（SKIP_RESTART=1）"
 else
-  [ "$DRY_RUN" = 1 ] || rollback
+  log "重启 $SERVICE"
+  run systemctl restart "$SERVICE"
+  if health_check; then
+    log "健康检查通过：$HEALTH_URL"
+  else
+    [ "$DRY_RUN" = 1 ] || rollback
+  fi
 fi
 
 # 5) 只保留最近 N 份

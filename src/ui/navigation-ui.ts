@@ -66,14 +66,13 @@ export function createRouteOverlay(scene: THREE.Scene): RouteOverlay {
     bounds: () => bounds,
     setRoute(route) {
       bounds = null
+      clear()
       if (!route || route.geometry.length < 2) return
       const xs = route.geometry.map(([x]) => x)
       const zs = route.geometry.map(([, z]) => z)
       const minX = Math.min(...xs), maxX = Math.max(...xs)
       const minZ = Math.min(...zs), maxZ = Math.max(...zs)
       bounds = { center: [(minX + maxX) / 2, (minZ + maxZ) / 2], size: Math.max(maxX - minX, maxZ - minZ, 24) }
-      clear()
-      if (!route || route.geometry.length < 2) return
       const points = route.geometry.map(([x, z]) => new THREE.Vector3(x, 14, z))
       const geometry = new THREE.BufferGeometry().setFromPoints(points)
       // WebGL 的 linewidth 在多数驱动上恒为 1：叠一条暗色底线 + 亮色主线，

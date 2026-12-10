@@ -2,6 +2,7 @@ package cc.mioc.campusnav.web
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -9,6 +10,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +39,7 @@ fun ShellWebView(
 ) {
     val context = LocalContext.current
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var loadedUrl by remember { mutableStateOf(url) }
     var handledToken by remember { mutableIntStateOf(reloadToken) }
     var appliedTheme by remember { mutableStateOf<ThemeTokens?>(null) }
     var titleHandler by remember { mutableStateOf(onTitleChanged) }
@@ -56,12 +59,14 @@ fun ShellWebView(
                 settings.loadWithOverviewMode = true
                 addJavascriptInterface(
                     ShellBridge(
-                        onTitle = { titleHandler(it) },
-                        onBackStateChanged = { backHandler(it) },
+                        onTitle = { text -> post { titleHandler(text) } },
+                        onBackStateChanged = { canGoBack -> post { backHandler(canGoBack) } },
                     ),
                     ShellBridge.INTERFACE_NAME,
                 )
                 webViewClient = object : WebViewClient() {
+                    private var mainFrameFailed = false
+
                     override fun shouldOverrideUrlLoading(
                         view: WebView,
                         request: WebResourceRequest,
@@ -78,9 +83,15 @@ fun ShellWebView(
                         }
                     }
 
+                    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                        mainFrameFailed = false
+                    }
+
                     override fun onPageFinished(view: WebView, url: String) {
                         appliedTheme?.let { view.evaluateJavascript(ThemeBridge.applyScript(it), null) }
-                        offlineHandler(false)
+                        if (!mainFrameFailed) {
+                            offlineHandler(false)
+                        }
                     }
 
                     override fun onReceivedError(
@@ -88,7 +99,10 @@ fun ShellWebView(
                         request: WebResourceRequest,
                         error: WebResourceError,
                     ) {
-                        if (request.isForMainFrame) offlineHandler(true)
+                        if (request.isForMainFrame) {
+                            mainFrameFailed = true
+                            offlineHandler(true)
+                        }
                     }
 
                     override fun onReceivedHttpError(
@@ -96,12 +110,15 @@ fun ShellWebView(
                         request: WebResourceRequest,
                         errorResponse: WebResourceResponse,
                     ) {
-                        offlineHandler(
+                        if (
                             OfflinePolicy.isOffline(
                                 requestIsForMainFrame = request.isForMainFrame,
                                 httpStatus = errorResponse.statusCode,
-                            ),
-                        )
+                            )
+                        ) {
+                            mainFrameFailed = true
+                            offlineHandler(true)
+                        }
                     }
                 }
                 loadUrl(url)
@@ -111,10 +128,15 @@ fun ShellWebView(
         },
     )
 
-    LaunchedEffect(reloadToken) {
-        if (reloadToken != handledToken) {
+    LaunchedEffect(url, reloadToken) {
+        val view = webView ?: return@LaunchedEffect
+        if (url != loadedUrl) {
+            loadedUrl = url
             handledToken = reloadToken
-            webView?.reload()
+            view.loadUrl(url)
+        } else if (reloadToken != handledToken) {
+            handledToken = reloadToken
+            view.reload()
         }
     }
 
@@ -122,6 +144,13 @@ fun ShellWebView(
         if (themeTokens != null && themeTokens != appliedTheme) {
             appliedTheme = themeTokens
             webView?.evaluateJavascript(ThemeBridge.applyScript(themeTokens), null)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.destroy()
+            webView = null
         }
     }
 }

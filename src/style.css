@@ -1247,6 +1247,49 @@ html[data-shell='1'] .wf-link {
   border-color: var(--accent);
 }
 
+.indoor-exit-btn {
+  flex: 0 0 auto;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 10px;
+  border: 1px solid var(--outline);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.indoor-exit-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.detail-indoor-actions {
+  margin: 8px 0 10px;
+}
+
+.detail-enter-indoor {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 14px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.detail-enter-indoor:hover {
+  background: var(--accent);
+  color: var(--surface);
+}
+
 @media (max-width: 959px) {
   .indoor-levels {
     bottom: var(--indoor-bar-bottom);

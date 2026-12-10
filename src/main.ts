@@ -1,7 +1,7 @@
 import './style.css'
 import './ui/site-nav.css'
 import { createDataSource, toCampusData } from './data/adapter'
-import packDataJson from '../packs/usts-tianping/campus.json'
+import { loadLiveCampusOrFallback } from './data/liveCampus'
 import { CampusScene } from './scene/CampusScene'
 import { ViewState, type LayerKey } from './core/view/state'
 import { pickEntity, type PickedEntity } from './interaction'
@@ -83,20 +83,7 @@ const $ = <T extends HTMLElement>(sel: string): T => { const el = document.query
 const sceneHost = $<HTMLDivElement>('#scene'), labelLayer = $<HTMLDivElement>('#label-layer'), heroTitle = $<HTMLElement>('#hero-title'), entityList = $<HTMLDivElement>('#entity-list'), filterChips = $<HTMLDivElement>('#entity-filters'), details = $<HTMLDivElement>('#details'), toast = $<HTMLDivElement>('#selection-toast'), search = $<HTMLInputElement>('#entity-search'), searchResults = $<HTMLDivElement>('#search-results'), layerControls = $<HTMLDivElement>('#layer-controls'), layerSummary = $<HTMLSpanElement>('#layer-summary'), sidebar = $<HTMLElement>('#sidebar'), detailCard = $<HTMLElement>('#detail-card'), detailClose = $<HTMLButtonElement>('#detail-close')
 const dataSource = createDataSource({ kind: 'static' })
 const pack = await dataSource.load()
-const data = toCampusData(pack)
-
-/** M2-A 的 floors 在 packToLegacyData 里没带过来；这里只做内存补齐，不改 schema / packs。 */
-type RawRoom = { id: string; name: string }
-type RawFloor = { level: number; name?: string; rooms?: RawRoom[] }
-type RawBuilding = { id: string; floors?: RawFloor[] }
-type RawConnector = { id: string; kind: string; from: { building: string; level: number }; to: { building: string; level: number } }
-const rawPack = packDataJson as unknown as { buildings?: RawBuilding[]; connectors?: RawConnector[] }
-const floorsById = new Map((rawPack.buildings ?? []).filter((b) => Array.isArray(b.floors) && b.floors.length).map((b) => [b.id, b.floors!]))
-for (const building of data.buildings) {
-  const floors = floorsById.get(building.id)
-  if (floors) Object.assign(building, { floors })
-}
-if (Array.isArray(rawPack.connectors)) Object.assign(data, { connectors: rawPack.connectors })
+const data = await loadLiveCampusOrFallback(toCampusData(pack))
 
 /** M2-C + M4-A：?q= 与 ?building=&level= 走同一个解析器，互不覆盖。非法参数整条回落。 */
 function resolveDeepLink(href: string): DeepLinkState | null {
@@ -317,9 +304,12 @@ if (import.meta.env.DEV) {
 }
 
 campus.setDisplayOptions({ ...view.layers, showEditorAids: false })
-campus.setDataAndSelection(data, 0)
+campus.setDataAndSelection(data, initialSelection?.kind === 'building' ? initialSelection.index : 0)
 campus.resize()
 campus.setOverviewCamera()
+if (deepLinkBuildingIndex >= 0 && routeState.origin === null && routeState.destination === null) {
+  campus.focusBuilding(deepLinkBuildingIndex)
+}
 
 /* ---------- 主题：与 landing 共用令牌表（src/theme/tokens.css）与 localStorage 键 ---------- */
 
@@ -485,6 +475,13 @@ const indoorBar = mountIndoorLevels(indoorHost, {
     // select() 会触发 syncUi() 重建楼层条；下一拍再选，避免点击回调里递归渲染。
     window.setTimeout(() => select({ kind: 'poi', id: roomId }), 0)
   },
+  onExit: () => {
+    if (!view.selected || view.selected.kind !== 'building') return
+    applyIndoorState(view.selected, null)
+    syncIndoorUrl()
+    indoorBar.update(data.buildings[view.selected.index], indoorLevel)
+    requestRender()
+  },
 })
 
 function syncUi(): void {
@@ -569,6 +566,16 @@ searchResults.addEventListener('click', (event) => {
   search.blur()
 })
 detailClose.addEventListener('click', () => { dismissedDetail = selectionKey(view.selected); detailCard.hidden = true })
+details.addEventListener('click', (event) => {
+  const enterBtn = (event.target as HTMLElement).closest<HTMLButtonElement>('.detail-enter-indoor')
+  if (!enterBtn || !view.selected || view.selected.kind !== 'building') return
+  const level = Number(enterBtn.dataset.enterLevel)
+  if (!Number.isSafeInteger(level)) return
+  applyIndoorState(view.selected, level)
+  syncIndoorUrl()
+  indoorBar.update(data.buildings[view.selected.index], indoorLevel)
+  requestRender()
+})
 layerControls.addEventListener('change', (event) => { const input = (event.target as HTMLInputElement).closest<HTMLInputElement>('[data-layer]'); if (!input) return; const key = input.dataset.layer as LayerKey; view.setLayer(key, input.checked); campus.setDisplayOptions(view.layers); requestRender(); syncUi() })
 $<HTMLButtonElement>('#reset-camera').addEventListener('click', () => { campus.setOverviewCamera(); requestRender() })
 $<HTMLButtonElement>('#fit-camera').addEventListener('click', () => { campus.setOverviewCamera(); requestRender() })

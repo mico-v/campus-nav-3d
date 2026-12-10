@@ -31,6 +31,8 @@ class UrlPolicyTest {
         assertTrue(UrlPolicy.isNonAppPage("https://map.mioc.cc/index.html"))
         assertTrue(UrlPolicy.isNonAppPage("https://map.mioc.cc/plan.html"))
         assertTrue(UrlPolicy.isNonAppPage("https://map.mioc.cc/editor.html"))
+        assertTrue(UrlPolicy.isNonAppPage("https://map.mioc.cc/plan"))
+        assertTrue(UrlPolicy.isNonAppPage("https://map.mioc.cc/editor"))
         assertFalse(UrlPolicy.isNonAppPage("https://map.mioc.cc/demo.html?shell=1"))
         assertFalse(UrlPolicy.isNonAppPage("https://map.mioc.cc/go?from=n1&to=n2"))
         assertFalse(UrlPolicy.isNonAppPage("https://example.com/plan.html"))

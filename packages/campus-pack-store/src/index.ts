@@ -8,19 +8,19 @@
  *
  * 硬约束：零新依赖（node:fs/promises + node:path），dev 与部署共用同一份代码，不再两份逻辑。
  *
- * 坐标口径（和 tools/campus-store.ts 的 loadPackCampusData / savePackCampusData 完全一致，
- * 否则存出去的 pack 页面读不回来）：
- *  - pack.json 存 `name` + `bounds { min:[x,z], max:[x,z] }`；
- *  - campus.json 存几何，坐标是 **pack 局部坐标**（去掉 bounds.min 的偏移），
- *    编辑器用的是世界坐标 → 读时 `+ min`，写时 `- min`；
- *  - trees 在 pack 里是 `{ id, at }` 对象，编辑器里是 `[x, z]` 点。
+ * 坐标口径（与 tools/campus-store.ts、src/data/campusData.ts 完全一致）：
+ *  - pack.json 存元信息（`schema` / `id` / `name` / `crs` / `origin` / `bounds` / `units` / `license` / `attribution`）；
+ *  - campus.json 存静态几何，所有平面点均为 `local-meters` 世界坐标 `[x, z]`（不做 bounds.min 二次偏移）；
+ *  - zones 在 pack 里存 `polygon`，运行时 CampusData 里用 `footprint`；
+ *  - trees 在 pack 里存 `{ id, at }` 对象，运行时 CampusData 里用 `[x, z]` 点；
+ *  - pois 在 pack 里存 `at: [x, z]`，运行时 CampusData 里用三维坐标 `position: [x, y, z]`。
  */
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { CampusData } from '../../../src/data/campusData.ts'
 import { assertValidCampusData } from '../../../src/data/campusValidation.ts'
+import { collectIndoorValidationErrors } from '../../../src/data/indoorValidation.ts'
 import { normalizeCampusData } from '../../../src/data/roadNormalization.ts'
-import { validateRooms } from '../../../src/editor/roomOps.ts'
 
 export interface PackSummary {
   id: string
@@ -81,11 +81,15 @@ function isPointPair(value: unknown): value is [number, number] {
   return Array.isArray(value) && value.length === 2 && value.every((item) => typeof item === 'number' && Number.isFinite(item))
 }
 
-/** S13 导入快照：导出→导入→再导出要求逐位一致，常规 split/merge 的浮点平移会漂移，故原样存一份 */
+function isPointTriple(value: unknown): value is [number, number, number] {
+  return Array.isArray(value) && value.length === 3 && value.every((item) => typeof item === 'number' && Number.isFinite(item))
+}
+
+/** S13 导入快照：导出→导入→再导出要求逐位一致，故原样存一份快照 */
 const SNAPSHOT_FILE = 'snapshot.json'
 
-/** pack.json 里的元信息字段 */
-const META_KEYS = ['name', 'crs', 'origin', 'bounds', 'units', 'license', 'attribution'] as const
+/** pack.json 里的元信息字段（保留 schema/id/branding，确保写回后仍通过 campus-validate） */
+const META_KEYS = ['schema', 'id', 'name', 'crs', 'origin', 'bounds', 'units', 'license', 'attribution', 'branding'] as const
 /** campus.json 里的几何字段 */
 const GEOMETRY_KEYS = ['zones', 'buildings', 'roadNetwork', 'roads', 'pois', 'connectors', 'trees', 'waters', 'fields'] as const
 
@@ -97,7 +101,7 @@ function pickKeys(source: UnknownRecord, keys: readonly string[]): UnknownRecord
   return picked
 }
 
-/** pack bounds（世界坐标）→ 编辑器需要的 width / depth，同时给出偏移 */
+/** pack bounds（世界坐标）→ 编辑器需要的 width / depth */
 function boundsToSize(bounds: unknown): { width: number; depth: number } {
   if (
     !isRecord(bounds) ||
@@ -114,12 +118,6 @@ function boundsToSize(bounds: unknown): { width: number; depth: number } {
     throw new PackValidationError('pack.json bounds 无法得到有效 width/depth')
   }
   return { width, depth }
-}
-
-function boundsOrigin(bounds: unknown): [number, number] {
-  boundsToSize(bounds)
-  const min = (bounds as { min: [number, number] }).min
-  return [Number(min[0]), Number(min[1])]
 }
 
 /** pack 的 trees（`{id, at}` 或裸点）→ 编辑器点 */
@@ -165,174 +163,195 @@ function pointsToPackTrees(points: unknown, previous: unknown): unknown[] {
   })
 }
 
+function rectFromCenterSize(center: unknown, size: unknown): [number, number][] | null {
+  if (!isPointPair(center) || !isPointPair(size) || size[0] <= 0 || size[1] <= 0) return null
+  const [x, z] = center
+  const [width, depth] = size
+  return [
+    [x - width / 2, z - depth / 2],
+    [x + width / 2, z - depth / 2],
+    [x + width / 2, z + depth / 2],
+    [x - width / 2, z + depth / 2],
+  ]
+}
+
 /** pack 的 zone 用 polygon，编辑器用 footprint */
 function packZonesToEditorZones(zones: unknown): unknown {
   if (!Array.isArray(zones)) return zones
   return zones.map((zone) => {
     if (!isRecord(zone)) return zone
     const { polygon, ...rest } = zone
-    return { ...rest, footprint: Array.isArray(zone.footprint) ? zone.footprint : polygon }
+    const footprint = Array.isArray(zone.footprint) ? zone.footprint : polygon
+    return footprint !== undefined ? { ...rest, footprint } : { ...rest }
   })
 }
 
-/** 编辑器 zone 的 footprint → pack 的 polygon */
+/** 编辑器 zone 的 footprint → pack 的 polygon（缺 footprint 时按 center/size 合成矩形） */
 function editorZonesToPackZones(zones: unknown): unknown {
   if (!Array.isArray(zones)) return zones
   return zones.map((zone) => {
     if (!isRecord(zone)) return zone
     const { footprint, ...rest } = zone
-    return { ...rest, polygon: Array.isArray(zone.polygon) ? zone.polygon : footprint }
+    const polygon =
+      Array.isArray(footprint) && footprint.length >= 3
+        ? footprint
+        : Array.isArray(zone.polygon) && zone.polygon.length >= 3
+          ? zone.polygon
+          : rectFromCenterSize(zone.center, zone.size)
+    return polygon ? { ...rest, polygon } : { ...rest }
   })
 }
 
-/** 平移一组点（世界 ↔ pack 局部） */
-function shiftPoint(point: unknown, dx: number, dz: number): unknown {
-  if (!isPointPair(point)) return point
-  return [point[0] + dx, point[1] + dz]
-}
-
-function shiftRing(ring: unknown, dx: number, dz: number): unknown {
-  if (!Array.isArray(ring)) return ring
-  return ring.map((point) => shiftPoint(point, dx, dz))
-}
-
-/**
- * 几何里的坐标平移。
- * `zones` 用 footprint / polygon，`buildings` 用 footprint，`pois` 用 at，`trees` 用 at 或裸点，
- * `roads` 用 points，`roadNetwork` 用 nodes[].at 与 edges 的端点引用（端点引用是下标，不用动）。
- */
-function shiftGeometry(geometry: UnknownRecord, dx: number, dz: number): UnknownRecord {
-  const next: UnknownRecord = { ...geometry }
-
-  if (Array.isArray(next.zones)) {
-    next.zones = next.zones.map((zone) => {
-      if (!isRecord(zone)) return zone
-      const copy: UnknownRecord = { ...zone }
-      if (Array.isArray(zone.footprint)) copy.footprint = shiftRing(zone.footprint, dx, dz)
-      if (Array.isArray(zone.polygon)) copy.polygon = shiftRing(zone.polygon, dx, dz)
-      return copy
-    })
-  }
-
-  if (Array.isArray(next.buildings)) {
-    next.buildings = next.buildings.map((building) => {
-      if (!isRecord(building)) return building
-      const copy: UnknownRecord = { ...building }
-      if (Array.isArray(building.footprint)) copy.footprint = shiftRing(building.footprint, dx, dz)
-      if (Array.isArray(building.polygon)) copy.polygon = shiftRing(building.polygon, dx, dz)
-      if (isPointPair(building.at)) copy.at = shiftPoint(building.at, dx, dz)
-      if (isRecord(building.interior)) {
-        const interior: UnknownRecord = { ...building.interior }
-        if (Array.isArray(interior.floors)) {
-          interior.floors = interior.floors.map((floor) => {
-            if (!isRecord(floor)) return floor
-            const floorCopy: UnknownRecord = { ...floor }
-            if (Array.isArray(floor.rooms)) {
-              floorCopy.rooms = floor.rooms.map((room) => {
-                if (!isRecord(room)) return room
-                const roomCopy: UnknownRecord = { ...room }
-                if (Array.isArray(room.polygon)) roomCopy.polygon = shiftRing(room.polygon, dx, dz)
-                return roomCopy
-              })
-            }
-            if (Array.isArray(floor.outline)) floorCopy.outline = shiftRing(floor.outline, dx, dz)
-            return floorCopy
-          })
-        }
-        if (Array.isArray(interior.entrances)) {
-          interior.entrances = interior.entrances.map((entrance) => {
-            if (!isRecord(entrance)) return entrance
-            const copy: UnknownRecord = { ...entrance }
-            if (isPointPair(entrance.at)) copy.at = shiftPoint(entrance.at, dx, dz)
-            return copy
-          })
-        }
-        copy.interior = interior
-      }
-      return copy
-    })
-  }
-
-  if (Array.isArray(next.connectors)) {
-    next.connectors = next.connectors.map((connector) => {
-      if (!isRecord(connector)) return connector
-      const copy: UnknownRecord = { ...connector }
-      if (isPointPair(connector.position)) copy.position = shiftPoint(connector.position, dx, dz)
-      return copy
-    })
-  }
-
-  if (Array.isArray(next.pois)) {
-    next.pois = next.pois.map((poi) => {
-      if (!isRecord(poi)) return poi
-      const copy: UnknownRecord = { ...poi }
-      if (isPointPair(poi.at)) copy.at = shiftPoint(poi.at, dx, dz)
-      return copy
-    })
-  }
-
-  if (Array.isArray(next.trees)) {
-    next.trees = next.trees.map((tree) => {
-      if (isPointPair(tree)) return shiftPoint(tree, dx, dz)
-      if (isRecord(tree) && isPointPair(tree.at)) return { ...tree, at: shiftPoint(tree.at, dx, dz) }
-      return tree
-    })
-  }
-
-  if (Array.isArray(next.roads)) {
-    next.roads = next.roads.map((road) => {
-      if (!isRecord(road)) return road
-      const copy: UnknownRecord = { ...road }
-      if (Array.isArray(road.points)) copy.points = shiftRing(road.points, dx, dz)
-      if (Array.isArray(road.path)) copy.path = shiftRing(road.path, dx, dz)
-      return copy
-    })
-  }
-
-  for (const key of ['waters', 'fields'] as const) {
-    const collection = next[key]
-    if (!Array.isArray(collection)) continue
-    next[key] = collection.map((item) => {
-      if (!isRecord(item)) return item
-      const copy: UnknownRecord = { ...item }
-      if (isPointPair(item.center)) copy.center = shiftPoint(item.center, dx, dz)
-      if (Array.isArray(item.footprint)) copy.footprint = shiftRing(item.footprint, dx, dz)
-      if (Array.isArray(item.polygon)) copy.polygon = shiftRing(item.polygon, dx, dz)
-      return copy
-    })
-  }
-
-  if (isRecord(next.roadNetwork)) {
-    const network: UnknownRecord = { ...next.roadNetwork }
-    if (Array.isArray(network.nodes)) {
-      network.nodes = network.nodes.map((node) => {
-        if (!isRecord(node)) return node
-        const copy: UnknownRecord = { ...node }
-        if (isPointPair(node.at)) copy.at = shiftPoint(node.at, dx, dz)
-        return copy
-      })
+/** 纯 campus-pack/2 的 POI 可能只有 `at: [x, z]`，读到编辑器态时补齐 `[x, y, z]` 与 `kind` */
+function packPoisToEditorPois(pois: unknown): unknown {
+  if (!Array.isArray(pois)) return pois
+  return pois.map((poi) => {
+    if (!isRecord(poi)) return poi
+    if (isPointTriple(poi.position) && typeof poi.kind === 'string') return { ...poi }
+    const copy: UnknownRecord = { ...poi }
+    if (!isPointTriple(copy.position) && isPointPair(copy.at)) {
+      const elevation =
+        typeof copy.elevation === 'number' && Number.isFinite(copy.elevation)
+          ? copy.elevation
+          : typeof copy.floor === 'number' && Number.isFinite(copy.floor)
+            ? copy.floor * 4
+            : 0
+      copy.position = [copy.at[0], elevation, copy.at[1]]
     }
-    next.roadNetwork = network
-  }
-
-  return next
+    if (typeof copy.kind !== 'string') {
+      const tags = Array.isArray(copy.tags) ? copy.tags : []
+      copy.kind = tags.includes('gate') ? 'gate' : tags.includes('service') ? 'service' : 'landmark'
+    }
+    if (copy.sourceBuildingId === undefined && typeof copy.building === 'string') {
+      copy.sourceBuildingId = copy.building
+    }
+    return copy
+  })
 }
 
-/** pack.json + campus.json（局部坐标）→ 编辑器用的 CampusData（世界坐标） */
+/** 编辑器 POI 写回 pack：把 `position: [x, y, z]` 同步回 `at: [x, z]`，并保留原 pack 附加字段 */
+function editorPoisToPackPois(pois: unknown, previous: unknown): unknown {
+  if (!Array.isArray(pois)) return pois
+  const previousById = new Map<string, UnknownRecord>()
+  if (Array.isArray(previous)) {
+    for (const item of previous) {
+      if (isRecord(item) && typeof item.id === 'string') previousById.set(item.id, item)
+    }
+  }
+  return pois.map((poi) => {
+    if (!isRecord(poi)) return poi
+    const prior = typeof poi.id === 'string' ? previousById.get(poi.id) : undefined
+    const merged: UnknownRecord = prior ? { ...prior, ...poi } : { ...poi }
+    if (isPointTriple(poi.position)) {
+      merged.at = [poi.position[0], poi.position[2]]
+      const impliedByFloor = typeof merged.floor === 'number' && Number.isFinite(merged.floor) ? merged.floor * 4 : 0
+      if ((prior && 'elevation' in prior) || 'elevation' in poi || poi.position[1] !== impliedByFloor) {
+        merged.elevation = poi.position[1]
+      }
+    }
+    if (merged.building === undefined) {
+      merged.building = typeof poi.sourceBuildingId === 'string' ? poi.sourceBuildingId : null
+    }
+    return merged
+  })
+}
+
+function polylineLength(points: unknown): number {
+  if (!Array.isArray(points)) return 0
+  let total = 0
+  for (let i = 1; i < points.length; i += 1) {
+    const prev = points[i - 1]
+    const curr = points[i]
+    if (isPointPair(prev) && isPointPair(curr)) {
+      total += Math.hypot(curr[0] - prev[0], curr[1] - prev[1])
+    }
+  }
+  return total
+}
+
+/** 读侧补齐 roadNetwork.nodes[].position 与 segments（兼容纯 edges 的 campus-pack/2） */
+function packRoadNetworkToEditor(network: unknown): unknown {
+  if (!isRecord(network)) return network
+  const copy: UnknownRecord = { ...network }
+  if (Array.isArray(network.nodes)) {
+    copy.nodes = network.nodes.map((node) => {
+      if (!isRecord(node)) return node
+      if (isPointPair(node.position)) return { ...node }
+      if (isPointPair(node.at)) return { ...node, position: [node.at[0], node.at[1]] }
+      return { ...node }
+    })
+  }
+  if (!Array.isArray(copy.segments) && Array.isArray(network.edges)) {
+    copy.segments = network.edges.map((edge, index) => {
+      if (!isRecord(edge)) return edge
+      const fromNode = Array.isArray(copy.nodes)
+        ? (copy.nodes as UnknownRecord[]).find((n) => isRecord(n) && n.id === edge.from)
+        : undefined
+      const toNode = Array.isArray(copy.nodes)
+        ? (copy.nodes as UnknownRecord[]).find((n) => isRecord(n) && n.id === edge.to)
+        : undefined
+      const fallbackLine =
+        fromNode && toNode && isPointPair(fromNode.position) && isPointPair(toNode.position)
+          ? [fromNode.position, toNode.position]
+          : []
+      return {
+        id: typeof edge.id === 'string' ? edge.id : `seg-${index + 1}`,
+        from: edge.from,
+        to: edge.to,
+        centerline: Array.isArray(edge.centerline) ? edge.centerline : fallbackLine,
+        width: typeof edge.width === 'number' && edge.width > 0 ? edge.width : 4,
+        class: typeof edge.class === 'string' ? edge.class : 'walkway',
+        surface: typeof edge.surface === 'string' ? edge.surface : 'paving',
+        access: isRecord(edge.access) ? edge.access : { pedestrian: true, bicycle: true, vehicle: false },
+        ...(Array.isArray(edge.sourceIds) ? { sourceIds: edge.sourceIds } : {}),
+      }
+    })
+  }
+  return copy
+}
+
+/** 写侧同步 roadNetwork.nodes[].at 与 edges，保证落盘后的 campus.json 始终通过 campus-validate */
+function editorRoadNetworkToPack(network: unknown): unknown {
+  if (!isRecord(network)) return network
+  const copy: UnknownRecord = { ...network }
+  if (Array.isArray(network.nodes)) {
+    copy.nodes = network.nodes.map((node) => {
+      if (!isRecord(node)) return node
+      const pos = isPointPair(node.position) ? node.position : isPointPair(node.at) ? node.at : undefined
+      return pos ? { ...node, position: [pos[0], pos[1]], at: [pos[0], pos[1]] } : { ...node }
+    })
+  }
+  if (Array.isArray(network.segments)) {
+    copy.edges = network.segments.map((seg) => {
+      if (!isRecord(seg)) return seg
+      const len = polylineLength(seg.centerline)
+      const width = typeof seg.width === 'number' && seg.width > 0 ? seg.width : undefined
+      const cost = len > 0 ? len : (width ?? 1)
+      const edge: UnknownRecord = { from: String(seg.from), to: String(seg.to), cost }
+      for (const key of ['kind', 'width', 'class', 'surface', 'access', 'centerline', 'sourceIds'] as const) {
+        if (seg[key] !== undefined) edge[key] = seg[key]
+      }
+      return edge
+    })
+  }
+  return copy
+}
+
+/** pack.json + campus.json → 编辑器与前端使用的 CampusData（世界坐标） */
 export function mergePack(meta: unknown, geometry: unknown): CampusData {
   if (!isRecord(meta)) throw new PackValidationError('pack.json 必须是 JSON 对象')
   if (typeof meta.name !== 'string' || !meta.name.trim()) {
     throw new PackValidationError('pack.json name 必须是非空字符串')
   }
   const local = isRecord(geometry) ? geometry : {}
-  const [minX, minZ] = boundsOrigin(meta.bounds)
+  const picked = pickKeys(local, GEOMETRY_KEYS)
 
   const merged: UnknownRecord = {
-    ...shiftGeometry(pickKeys(local, GEOMETRY_KEYS), minX, minZ),
-    zones: packZonesToEditorZones(shiftGeometry(pickKeys(local, ['zones']), minX, minZ).zones),
-    trees: packTreesToPoints(
-      Array.isArray(local.trees) ? shiftGeometry({ trees: local.trees }, minX, minZ).trees : [],
-    ),
+    ...picked,
+    ...(local.zones !== undefined ? { zones: packZonesToEditorZones(local.zones) } : {}),
+    ...(local.pois !== undefined ? { pois: packPoisToEditorPois(local.pois) } : {}),
+    ...(local.roadNetwork !== undefined ? { roadNetwork: packRoadNetworkToEditor(local.roadNetwork) } : {}),
+    trees: packTreesToPoints(Array.isArray(local.trees) ? local.trees : []),
     ...(typeof meta.id === 'string' ? { id: meta.id } : {}),
     name: meta.name,
     bounds: boundsToSize(meta.bounds),
@@ -340,37 +359,53 @@ export function mergePack(meta: unknown, geometry: unknown): CampusData {
   return merged as unknown as CampusData
 }
 
-/** 编辑器数据 → { meta, geometry }（pack 形状、局部坐标） */
+/** 编辑器数据 → { meta, geometry }（落盘到 pack.json + campus.json，保持 campus-pack/2 合法） */
 export function splitPack(
   data: CampusData,
   currentMeta: UnknownRecord,
   currentGeometry: unknown,
 ): { meta: UnknownRecord; geometry: UnknownRecord } {
-  const [minX, minZ] = boundsOrigin(currentMeta.bounds)
   const normalized = data as unknown as UnknownRecord
 
   const meta = pickKeys(currentMeta, META_KEYS)
   meta.name = normalized.name
-  const size = boundsToSize(currentMeta.bounds)
+  const fallbackSize = boundsToSize(currentMeta.bounds)
+  const dataBounds = isRecord(normalized.bounds) ? normalized.bounds : undefined
+  const width =
+    typeof dataBounds?.width === 'number' && Number.isFinite(dataBounds.width) && dataBounds.width > 0
+      ? dataBounds.width
+      : fallbackSize.width
+  const depth =
+    typeof dataBounds?.depth === 'number' && Number.isFinite(dataBounds.depth) && dataBounds.depth > 0
+      ? dataBounds.depth
+      : fallbackSize.depth
   const currentBounds = currentMeta.bounds as { min: [number, number] }
   meta.bounds = {
     min: [currentBounds.min[0], currentBounds.min[1]],
-    max: [currentBounds.min[0] + size.width, currentBounds.min[1] + size.depth],
+    max: [currentBounds.min[0] + width, currentBounds.min[1] + depth],
   }
 
-  const geometry = shiftGeometry(pickKeys(normalized, GEOMETRY_KEYS), -minX, -minZ)
+  const geometry = pickKeys(normalized, GEOMETRY_KEYS)
   if (Array.isArray(geometry.zones)) geometry.zones = editorZonesToPackZones(geometry.zones)
+  if (Array.isArray(geometry.pois)) {
+    geometry.pois = editorPoisToPackPois(
+      geometry.pois,
+      isRecord(currentGeometry) ? currentGeometry.pois : undefined,
+    )
+  }
+  if (isRecord(geometry.roadNetwork)) {
+    geometry.roadNetwork = editorRoadNetworkToPack(geometry.roadNetwork)
+  }
   geometry.trees = pointsToPackTrees(
-    shiftGeometry({ trees: normalized.trees ?? [] }, -minX, -minZ).trees,
+    normalized.trees ?? [],
     isRecord(currentGeometry) ? currentGeometry.trees : undefined,
   )
   return { meta, geometry }
 }
 
 /**
- * 保存前校验。`assertValidCampusData` 只查 zone/道路那套，**完全不看 rooms**
- * （campusValidation.ts 里 `rooms` 出现 0 次），所以室内几何要在这里单独把关，
- * 否则 2 个点的「多边形」能被原样写进 pack，页面读回来才发现是坏数据。
+ * 保存前校验：室外结构校验（assertValidCampusData）+ 室内几何/门点/竖向交通校验。
+ * 已通过拓扑校验的 roadNetwork 原样保留（与 tools/campus-store.ts 一致，避免丢掉无源道路记录的接驳段）。
  */
 function validateAndNormalize(data: unknown): CampusData {
   try {
@@ -378,10 +413,15 @@ function validateAndNormalize(data: unknown): CampusData {
   } catch (error) {
     throw new PackValidationError((error as Error).message)
   }
-  for (const issue of validateRooms(data as CampusData)) {
-    if (issue.level === 'error') throw new PackValidationError(`室内数据不合法：${issue.message}`)
+  const indoorErrors = collectIndoorValidationErrors(data as CampusData)
+  if (indoorErrors.length > 0) {
+    throw new PackValidationError(indoorErrors[0]!)
   }
-  return normalizeCampusData(data as CampusData)
+  const normalized = normalizeCampusData(data as CampusData)
+  if ((data as CampusData).roadNetwork !== undefined) {
+    normalized.roadNetwork = (data as CampusData).roadNetwork!
+  }
+  return normalized
 }
 
 /** S13 导入预校验：与 writeCampus 共用同一条校验/归一化路径，不因为导入而放宽规则。 */
@@ -639,6 +679,39 @@ export class MemoryPackStore implements PackStore {
       const { meta, geometry } = splitPack(data, currentMeta, null)
       this.packs.set(id, { meta: { ...meta, id }, geometry })
     }
+  }
+
+  /** 从种子目录导入 pack（已存在的不覆盖），供 dev server 启动时装载真实校园数据 */
+  async seed(seedDirs: string[]): Promise<string[]> {
+    const imported: string[] = []
+    for (const seedDir of seedDirs) {
+      let ids: string[]
+      try {
+        const entries = await readdir(seedDir, { withFileTypes: true })
+        ids = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+      } catch {
+        continue
+      }
+      for (const id of ids) {
+        if (!PACK_ID_PATTERN.test(id) || this.packs.has(id)) continue
+        let meta: unknown
+        try {
+          meta = await readJson(join(seedDir, id, 'pack.json'))
+        } catch {
+          continue
+        }
+        if (!isRecord(meta)) continue
+        let geometry: unknown = null
+        try {
+          geometry = await readJson(join(seedDir, id, 'campus.json'))
+        } catch {
+          geometry = null
+        }
+        this.packs.set(id, { meta: { ...meta, id }, geometry })
+        imported.push(id)
+      }
+    }
+    return imported
   }
 
   async list(): Promise<PackSummary[]> {

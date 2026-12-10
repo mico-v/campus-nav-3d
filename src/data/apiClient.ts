@@ -105,6 +105,8 @@ export interface HealthResult {
   ok: boolean
   version: string
   writable: boolean
+  /** 写操作是否必须携带令牌（生产自托管 writable=true 时恒为 true；本地 Vite dev 未设 API_TOKEN 时为 false） */
+  authRequired: boolean
   storage: string
 }
 
@@ -116,10 +118,12 @@ export async function probeHealth(fetchFn: typeof fetch = fetch): Promise<Health
     const contentType = response.headers.get('content-type') ?? ''
     if (!contentType.includes('application/json')) return null
     const payload = (await response.json()) as Partial<HealthResult>
+    const writable = payload.writable === true
     return {
       ok: payload.ok === true,
       version: typeof payload.version === 'string' ? payload.version : 'unknown',
-      writable: payload.writable === true,
+      writable,
+      authRequired: typeof payload.authRequired === 'boolean' ? payload.authRequired : writable,
       storage: typeof payload.storage === 'string' ? payload.storage : 'unknown',
     }
   } catch {
