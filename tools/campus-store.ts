@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile, rename, copyFile, access } from 'node:fs/pr
 import { dirname, join } from 'node:path'
 import type { CampusData } from '../src/data/campusData.ts'
 import { assertValidCampusData } from '../src/data/campusValidation.ts'
+import { collectIndoorValidationErrors } from '../src/data/indoorValidation.ts'
 import { normalizeCampusData } from '../src/data/roadNormalization.ts'
 
 export interface SaveResult {
@@ -25,6 +26,7 @@ const META_KEYS = [
   'units',
   'license',
   'attribution',
+  'branding',
 ] as const
 
 const GEOMETRY_KEYS = [
@@ -46,7 +48,11 @@ function isRecord(value: unknown): value is UnknownRecord {
 }
 
 function isPointPair(value: unknown): value is [number, number] {
-  return Array.isArray(value) && value.length === 2 && value.every((item) => typeof item === 'number')
+  return Array.isArray(value) && value.length === 2 && value.every((item) => typeof item === 'number' && Number.isFinite(item))
+}
+
+function isPointTriple(value: unknown): value is [number, number, number] {
+  return Array.isArray(value) && value.length === 3 && value.every((item) => typeof item === 'number' && Number.isFinite(item))
 }
 
 function parseJsonFile(path: string): Promise<unknown> {
@@ -161,9 +167,67 @@ function editorZonesToPackZones(zones: unknown): unknown {
   })
 }
 
+/** Pure `campus-pack/2` POIs may only carry `at: [x, z]`; derive `[x, y, z]` and `kind` when absent. */
+function packPoisToEditorPois(pois: unknown): unknown {
+  if (!Array.isArray(pois)) return pois
+  return pois.map((poi) => {
+    if (!isRecord(poi)) return poi
+    if (isPointTriple(poi.position) && typeof poi.kind === 'string') return { ...poi }
+    const copy: UnknownRecord = { ...poi }
+    if (!isPointTriple(copy.position) && isPointPair(copy.at)) {
+      const elevation =
+        typeof copy.elevation === 'number' && Number.isFinite(copy.elevation)
+          ? copy.elevation
+          : typeof copy.floor === 'number' && Number.isFinite(copy.floor)
+            ? copy.floor * 4
+            : 0
+      copy.position = [copy.at[0], elevation, copy.at[1]]
+    }
+    if (typeof copy.kind !== 'string') {
+      const tags = Array.isArray(copy.tags) ? copy.tags : []
+      copy.kind = tags.includes('gate') ? 'gate' : tags.includes('service') ? 'service' : 'landmark'
+    }
+    if (copy.sourceBuildingId === undefined && typeof copy.building === 'string') {
+      copy.sourceBuildingId = copy.building
+    }
+    return copy
+  })
+}
+
+/** Sync edited POI `[x, y, z]` back to pack `at: [x, z]` while preserving pack-only fields. */
+function editorPoisToPackPois(pois: unknown, previous: unknown): unknown {
+  if (!Array.isArray(pois)) return pois
+  const previousById = new Map<string, UnknownRecord>()
+  if (Array.isArray(previous)) {
+    for (const item of previous) {
+      if (isRecord(item) && typeof item.id === 'string') previousById.set(item.id, item)
+    }
+  }
+  return pois.map((poi) => {
+    if (!isRecord(poi)) return poi
+    const prior = typeof poi.id === 'string' ? previousById.get(poi.id) : undefined
+    const merged: UnknownRecord = prior ? { ...prior, ...poi } : { ...poi }
+    if (isPointTriple(poi.position)) {
+      merged.at = [poi.position[0], poi.position[2]]
+      const impliedByFloor = typeof merged.floor === 'number' && Number.isFinite(merged.floor) ? merged.floor * 4 : 0
+      if ((prior && 'elevation' in prior) || 'elevation' in poi || poi.position[1] !== impliedByFloor) {
+        merged.elevation = poi.position[1]
+      }
+    }
+    if (merged.building === undefined && prior && 'building' in prior) {
+      merged.building = typeof poi.sourceBuildingId === 'string' ? poi.sourceBuildingId : null
+    }
+    return merged
+  })
+}
+
 /** Throws an actionable error when `value` is not a valid static map dataset. */
 export function validateCampusData(value: unknown): asserts value is CampusData {
   assertValidCampusData(value)
+  const indoorErrors = collectIndoorValidationErrors(value)
+  if (indoorErrors.length > 0) {
+    throw new Error(`Invalid campus data:\n- ${indoorErrors.slice(0, 8).join('\n- ')}`)
+  }
 }
 
 /** Stable, pretty-printed serialization with trailing newline. */
@@ -194,6 +258,7 @@ export async function loadPackCampusData(packPath: string, campusPath: string): 
     ...pickKeys(rawGeometry, GEOMETRY_KEYS),
     zones: packZonesToEditorZones(rawGeometry.zones),
     trees: packTreesToPoints(rawGeometry.trees),
+    pois: packPoisToEditorPois(rawGeometry.pois),
     name: rawMeta.name,
     bounds: boundsToSize(rawMeta.bounds),
   }
@@ -280,6 +345,12 @@ export async function savePackCampusData(
 
   const nextGeometry = pickKeys(normalized as UnknownRecord, GEOMETRY_KEYS)
   if ('zones' in nextGeometry) nextGeometry.zones = editorZonesToPackZones(nextGeometry.zones)
+  if ('pois' in nextGeometry) {
+    nextGeometry.pois = editorPoisToPackPois(
+      nextGeometry.pois,
+      isRecord(currentGeometry) ? currentGeometry.pois : undefined,
+    )
+  }
   nextGeometry.trees = pointsToPackTrees(
     normalized.trees,
     isRecord(currentGeometry) ? currentGeometry.trees : undefined,

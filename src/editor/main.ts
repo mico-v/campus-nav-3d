@@ -1,6 +1,7 @@
 import './editor.css'
 import '../ui/site-nav.css'
 import { createDefaultCampusData, validateCampusData } from '../data/campusData.ts'
+import { collectIndoorValidationErrors } from '../data/indoorValidation.ts'
 import { EditorStore } from './store.ts'
 import { Canvas2D, type MapBackdropConfig, type BackdropAlign } from './canvas2d.ts'
 import { FormPanel } from './form.ts'
@@ -88,6 +89,7 @@ async function boot(): Promise<void> {
 
   const health = await probeHealth()
   const writable = health?.writable === true
+  const authRequired = health?.authRequired ?? writable
   const store = new EditorStore(data)
   const layers = defaultLayerFlags()
   // 本地固定底图：./export.png，不请求网络图源；比例固定，不随数据 bounds 变化。
@@ -312,7 +314,7 @@ async function boot(): Promise<void> {
   function tokenStateLabel(source: ApiTokenSource): string {
     if (source === 'runtime') return '已设置 · 来源：运行时'
     if (source === 'build') return '已设置 · 来源：构建时'
-    return '未设置'
+    return writable && !authRequired ? '本地开发免令牌' : '未设置'
   }
 
   function refreshTokenState(): void {
@@ -616,6 +618,11 @@ async function boot(): Promise<void> {
   btnUndo.addEventListener('click', () => store.undo())
   btnRedo.addEventListener('click', () => store.redo())
 
+  const collectAllValidationErrors = (): string[] => [
+    ...validateCampusData(store.data),
+    ...collectIndoorValidationErrors(store.data),
+  ]
+
   const showValidationErrors = (errors: string[]): void => {
     validationOutput.hidden = errors.length === 0
     validationOutput.innerHTML = errors.length === 0 ? '' : `<strong>校验失败（${errors.length} 项）</strong><ul>${errors.map((error, index) => `<li><button type="button" data-error-index="${index}">${escapeHtml(error)}</button></li>`).join('')}</ul>`
@@ -623,7 +630,7 @@ async function boot(): Promise<void> {
   validationOutput.addEventListener('click', (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-error-index]')
     if (!button) return
-    const errors = validateCampusData(store.data)
+    const errors = collectAllValidationErrors()
     const selection = selectionForValidationError(store.data, errors[Number(button.dataset.errorIndex)] ?? '')
     if (!selection) { showToast('该错误暂时无法自动定位，请使用快速查找', 'err'); return }
     store.select(selection)
@@ -632,7 +639,7 @@ async function boot(): Promise<void> {
   })
 
   const validateBeforeSave = (): boolean => {
-    const errors = validateCampusData(store.data)
+    const errors = collectAllValidationErrors()
     showValidationErrors(errors)
     if (errors.length) {
       showToast(`校验失败：${errors.length} 项，点击下方错误可定位`, 'err')
@@ -659,11 +666,11 @@ async function boot(): Promise<void> {
     if (readOnly || !validateBeforeSave()) return
     btnSave.disabled = true
     try {
-      if (!apiToken() && writable) {
+      if (!apiToken() && writable && authRequired) {
         showToast('未填令牌，服务端需要 API_TOKEN 才能保存；请展开「写权限令牌」填写', 'err')
         return
       }
-      const result = await saveCampus(store.data, writable)
+      const result = await saveCampus(store.data, writable, authRequired)
       store.markSaved()
       showToast(`已保存${result.backupPath ? '（已备份）' : ''}`, 'ok')
     } catch (error) {

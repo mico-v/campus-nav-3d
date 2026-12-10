@@ -53,6 +53,7 @@ export function resolveAssetPath(requestPath: string, fallback = 'index.html'): 
 }
 
 function sendFile(
+  method: string,
   res: ServerResponse,
   path: string,
   size: number,
@@ -65,9 +66,10 @@ function sendFile(
     'content-type': contentType,
     'content-length': size,
     'cache-control': cacheControlFor(relative, contentType),
+    'x-campus-api': '1',
   }
   if (releaseCommit) headers['x-release-commit'] = releaseCommit
-  const isHead = (res.req?.method ?? 'GET').toUpperCase() === 'HEAD'
+  const isHead = method === 'HEAD'
   if (isHead) delete headers['content-length']
   res.writeHead(200, headers)
   if (isHead) {
@@ -87,13 +89,21 @@ export function createStaticHandler(options: StaticHandlerOptions) {
   })
 
   return (req: IncomingMessage, res: ServerResponse): void => {
-    if ((req.method ?? 'GET').toUpperCase() !== 'GET' && (req.method ?? 'GET').toUpperCase() !== 'HEAD') {
+    const method = (req.method ?? 'GET').toUpperCase()
+    if (method !== 'GET' && method !== 'HEAD') {
       res.writeHead(405, { 'content-type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ error: 'method not allowed' }))
       return
     }
 
-    const pathname = decodeURIComponent((req.url ?? '/').split('?')[0] ?? '/')
+    let pathname: string
+    try {
+      pathname = decodeURIComponent((req.url ?? '/').split('?')[0] ?? '/')
+    } catch {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('bad request: malformed URI')
+      return
+    }
     const mapped = resolveAssetPath(pathname, fallback)
     const relative = mapped ? normalize(mapped).replace(/^([/\\])+/, '') : ''
     const candidates = relative ? [join(root, relative)] : [join(root, fallback)]
@@ -104,7 +114,7 @@ export function createStaticHandler(options: StaticHandlerOptions) {
         // 没命中：SPA 回落
         const spaPath = join(root, fallback)
         stat(spaPath).then(
-          (info) => sendFile(res, spaPath, info.size, fallback, releaseCommit),
+          (info) => sendFile(method, res, spaPath, info.size, fallback, releaseCommit),
           () => {
             res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
             res.end('not found（dist/ 还没构建？先跑 npm run build）')
@@ -124,7 +134,7 @@ export function createStaticHandler(options: StaticHandlerOptions) {
             tryServe(index)
             return
           }
-          sendFile(res, candidate, info.size, relative || fallback, releaseCommit)
+          sendFile(method, res, candidate, info.size, relative || fallback, releaseCommit)
         },
         () => tryServe(index + 1),
       )

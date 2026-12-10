@@ -861,18 +861,19 @@ export function buildPois(data: CampusData, labelLayer: HTMLDivElement): { objec
   const objects: THREE.Object3D[] = []
   const labels: BuiltLabel[] = []
   for (const poi of resolvePois(data)) {
+    const pinY = Math.max(poi.position[1], 7.2)
     const cap = new THREE.Mesh(
       new THREE.SphereGeometry(1.8, 18, 18),
       new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: poi.color ?? '#ffffff', emissiveIntensity: 0.4 }),
     )
     cap.userData = { kind: 'poi', id: poi.id, poi }
-    cap.position.set(...poi.position)
+    cap.position.set(poi.position[0], pinY, poi.position[2])
     objects.push(cap)
     const stem = new THREE.Mesh(
       new THREE.CylinderGeometry(0.9, 0.9, 7, 12),
       new THREE.MeshStandardMaterial({ color: poi.color ?? '#ffffff' }),
     )
-    stem.position.set(poi.position[0], poi.position[1] - 3.2, poi.position[2])
+    stem.position.set(poi.position[0], pinY - 3.2, poi.position[2])
     stem.userData = { kind: 'poi', id: poi.id, poi }
     objects.push(stem)
     const element = document.createElement('div')

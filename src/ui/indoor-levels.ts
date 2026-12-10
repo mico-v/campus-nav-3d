@@ -61,6 +61,7 @@ export function mountIndoorLevels(host: HTMLElement, opts: {
   data: CampusData
   onSelect: (level: number) => void
   onSelectRoom?: (roomId: string) => void
+  onExit?: () => void
 }): IndoorLevelsHandle {
   const render = (building: Building | undefined, level: number | null): void => {
     const options = indoorLevelsOf(building)
@@ -79,10 +80,16 @@ export function mountIndoorLevels(host: HTMLElement, opts: {
           ${options.map((option) => `<button type="button" class="indoor-level-btn${option.level === level ? ' is-active' : ''}${targets.has(option.level) ? ' has-connector' : ''}" data-level="${option.level}" aria-pressed="${option.level === level}" title="${escapeHtml(option.label)}${targets.has(option.level) ? ' · 竖向连接' : ''}">${escapeHtml(option.label)}</button>`).join('')}
         </div>
         ${rooms.length ? `<div class="indoor-room-list" role="group" aria-label="本层店面"><span class="indoor-room-caption">店面</span>${rooms.map((room) => `<button type="button" class="indoor-room-btn" data-room="${escapeHtml(room.id)}" title="${escapeHtml(room.label)}">${escapeHtml(room.label)}</button>`).join('')}</div>` : ''}
+        ${opts.onExit ? '<button type="button" class="indoor-exit-btn" title="退出室内楼层，返回整楼视图">整楼</button>' : ''}
       </div>`
   }
 
   const onClick = (event: MouseEvent): void => {
+    const exitButton = (event.target as HTMLElement).closest<HTMLButtonElement>('.indoor-exit-btn')
+    if (exitButton && !exitButton.disabled && opts.onExit) {
+      opts.onExit()
+      return
+    }
     const levelButton = (event.target as HTMLElement).closest<HTMLButtonElement>('.indoor-level-btn')
     if (levelButton && !levelButton.disabled) {
       const level = Number(levelButton.dataset.level)

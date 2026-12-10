@@ -132,9 +132,9 @@
 
       <div class="wrap">
         <div class="stats" role="list">
-          <div class="stat" role="listitem"><b>75</b><span>栋建筑已进入室外 3D</span></div>
-          <div class="stat" role="listitem"><b>38 / 41</b><span>路网节点 / 可寻路道路段</span></div>
-          <div class="stat" role="listitem"><b>168</b><span>项自动化测试全绿</span></div>
+          <div class="stat" role="listitem"><b>88</b><span>栋建筑已进入室外 3D</span></div>
+          <div class="stat" role="listitem"><b>207 / 210</b><span>路网节点 / 可寻路道路段</span></div>
+          <div class="stat" role="listitem"><b>836</b><span>项自动化测试全绿</span></div>
           <div class="stat" role="listitem"><b>0</b><span>安装步骤，打开网页即用</span></div>
         </div>
       </div>
@@ -356,19 +356,19 @@
             <ul class="checklist" style="margin-top: 24px">
               <li>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m4 12 5 5L20 6" /></svg>
-                <span><strong>三维校园场景</strong>：75 栋建筑、7 个分区、水体与操场，拖拽旋转、滚轮缩放、点击查看建筑信息。</span>
+                <span><strong>三维校园与室内分层</strong>：88 栋建筑、7 个分区、水系与操场，样板楼支持楼层与店面切换、别名检索及建筑详情展示。</span>
               </li>
               <li>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m4 12 5 5L20 6" /></svg>
-                <span><strong>可寻路的路网</strong>：14 条逻辑道路拆成 39 个拓扑节点、42 个道路段，支持任意点位接入与运行时 A* 寻路。</span>
+                <span><strong>可寻路的路网</strong>：27 条主干与支路拆成 207 个拓扑节点、210 个道路段，支持步行/骑行/车行与多途经点运行时 A* 寻路。</span>
               </li>
               <li>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m4 12 5 5L20 6" /></svg>
-                <span><strong>可视化地图编辑器</strong>：画道路、拖顶点、拆分合并、撤销重做、校验与导出，改动直接落回 JSON。</span>
+                <span><strong>可视化地图编辑器</strong>：画道路、拖顶点、室内平面（楼层/房间/门点/竖向交通）编辑、统一校验与自托管落盘保存。</span>
               </li>
               <li>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m4 12 5 5L20 6" /></svg>
-                <span><strong>性能与质量</strong>：按需渲染、渲染指标与预算检查；168 项自动化测试覆盖数据、几何、导航算法与编辑器交互。</span>
+                <span><strong>性能与质量</strong>：按需渲染、渲染指标与预算检查；97 个测试文件共 836 项自动化测试覆盖数据规范、寻路算法、自托管 API 与界面交互。</span>
               </li>
             </ul>
             <div class="hero-actions">
@@ -380,19 +380,19 @@
           <div class="console" aria-label="构建与测试输出示例">
             <div class="console-bar"><i></i><i></i><i></i><span>campus-nav-3d</span></div>
             <pre><span class="k">$</span> npm test
- <span class="ok">✓</span> 28 files · <span class="ok">168</span> tests passed
+ <span class="ok">✓</span> 97 files · <span class="ok">836</span> tests passed
 
 <span class="k">$</span> npm run build
- <span class="ok">✓</span> dist/ · 4 entries
+ <span class="ok">✓</span> dist/ · 4 entries + campus-data chunk
  <span class="ok">✓</span> three-vendor  147 kB gzip
 
 <span class="k">$</span> jq '.buildings | length' \
     packs/usts-tianping/ 包内数据
- <span class="ok">75</span>
+ <span class="ok">88</span>
 
 <span class="k">$</span> jq '.roads | length' \
     packs/usts-tianping/ 包内数据
- <span class="ok">14</span>   <span class="muted">→ 42 segments</span></pre>
+ <span class="ok">27</span>   <span class="muted">→ 210 segments</span></pre>
           </div>
         </div>
       </section>

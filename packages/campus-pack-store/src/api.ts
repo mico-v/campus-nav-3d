@@ -14,6 +14,7 @@
  *  - `POST /api/campus`      → 同 PUT，body 里必须带 id
  *  - `POST /api/import`      → 全量回灌导出包（先全量校验，再落盘；需 token）
  */
+import { timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { etagOf, ifNoneMatchHit, mergeVary, varyFor } from './cache.ts'
 import {
@@ -29,8 +30,10 @@ import { readRelease } from './build-info.ts'
 
 export interface ApiHandlerOptions {
   store: PackStore
-  /** 写操作令牌；未配置时所有写接口返回 503（不裸奔在公网） */
+  /** 写操作令牌；未配置时所有写接口返回 503（除非显式开启本地开发 allowAnonymousWrite） */
   token?: string
+  /** 仅限本地 Vite dev server：未配置 token 时允许内存写操作，生产部署绝不开启 */
+  allowAnonymousWrite?: boolean
   /** 默认 pack id（GET /api/campus 无 id 时用） */
   defaultPackId?: string
   /** 存储形态描述，回在 /api/health 里 */
@@ -121,23 +124,42 @@ function tokenOf(req: IncomingMessage): string | null {
   return null
 }
 
+function tokenMatches(provided: string | null, expected: string): boolean {
+  if (provided === null) return false
+  const a = Buffer.from(provided, 'utf8')
+  const b = Buffer.from(expected, 'utf8')
+  if (a.length !== b.length) return false
+  return timingSafeEqual(a, b)
+}
+
 function splitPath(url: string): string[] {
   const pathname = url.split('?')[0] ?? '/'
   return pathname.split('/').filter(Boolean)
 }
 
-/**
- * 处理 `/api/*` 请求。返回 true 表示已接管（调用方不要再往下走），false 表示不归它管。
- */
 /** 进程启动时刻，用于 /api/health 的 uptime（运行秒数） */
 export const PROCESS_STARTED_AT = Date.now()
 
-function readAuth(req: IncomingMessage, options: ApiHandlerOptions): boolean {
-  if (options.publicRead !== false) return true
-  if (!options.token) return false
-  const raw = req.headers['x-api-token']
-  const token = typeof raw === 'string' ? raw.trim() : tokenOf(req)
-  return token === options.token
+function ensureReadAuth(req: IncomingMessage, options: ApiHandlerOptions): ApiResult | null {
+  if (options.publicRead !== false) return null
+  if (!options.token) {
+    return { status: 503, body: { error: '只读接口已关闭：服务端未配置 API_TOKEN' } }
+  }
+  if (!tokenMatches(tokenOf(req), options.token)) {
+    return { status: 401, body: { error: 'token 无效' } }
+  }
+  return null
+}
+
+function ensureWriteAuth(req: IncomingMessage, options: ApiHandlerOptions): ApiResult | null {
+  if (!options.token) {
+    if (options.allowAnonymousWrite) return null
+    return { status: 503, body: { error: '写接口未启用：服务端未配置 API_TOKEN' } }
+  }
+  if (!tokenMatches(tokenOf(req), options.token)) {
+    return { status: 401, body: { error: 'token 无效' } }
+  }
+  return null
 }
 
 /**
@@ -213,7 +235,7 @@ export async function buildImport(options: ApiHandlerOptions, payload: unknown):
       const meta = entry.meta
       validateImportMeta(id, meta)
       // 校验走归一化后的结果（与 writeCampus 同口径），但回灌必须保留导出时的原始字节，
-      // 否则 roadNetwork 的浮点平移会在 import→export 之间产生 1e-14 级漂移。
+      // 否则 roadNetwork 的浮点计算会在 import→export 之间产生极微小漂移。
       const campus = validateImportCampus(entry.campus)
       pending.push({ id, meta, campus, original: entry.campus })
     } catch (error) {
@@ -258,6 +280,8 @@ export async function handleApiRequest(
 
   const method = (req.method ?? 'GET').toUpperCase()
   const headers = corsHeaders(req, options.corsOrigins ?? [])
+  const varyHeader = mergeVary(varyFor({ origins: options.corsOrigins ?? [], readsAuth: true }), headers.vary)
+
   const send = (result: ApiResult, init?: { conditional?: boolean }): void => {
     const payload = JSON.stringify(result.body ?? null)
     const etag = etagOf(payload)
@@ -267,7 +291,7 @@ export async function handleApiRequest(
       // 读接口随鉴权变、跨域随 Origin 变：CDN 不能把带 token 的 200 缓存给匿名请求
       etag,
       ...rest,
-      vary: mergeVary(varyFor({ origins: options.corsOrigins ?? [], readsAuth: true }), _hinted),
+      vary: varyHeader,
     }
     // GET + 200 才走条件请求；错误与写接口不缓存
     if (init?.conditional && result.status === 200 && ifNoneMatchHit(req, etag)) {
@@ -308,7 +332,7 @@ export async function handleApiRequest(
 
   try {
     // /api/health
-    if (segments[1] === 'health' && method === 'GET') {
+    if (segments[1] === 'health' && segments.length === 2 && method === 'GET') {
       send({
         status: 200,
         body: {
@@ -317,7 +341,8 @@ export async function handleApiRequest(
           // uptime 是「已运行秒数」，不是时间戳
           uptime: Math.round((now() - PROCESS_STARTED_AT) / 1000),
           storage: options.storage ?? 'unknown',
-          writable: Boolean(options.token),
+          writable: Boolean(options.token || options.allowAnonymousWrite),
+          authRequired: Boolean(options.token),
           ...(options.distDir ? { release: await readRelease(options.distDir) } : {}),
         },
       })
@@ -325,20 +350,32 @@ export async function handleApiRequest(
     }
 
     // /api/packs
-    if (segments[1] === 'packs' && method === 'GET') {
+    if (segments[1] === 'packs' && segments.length === 2 && method === 'GET') {
+      const denied = ensureReadAuth(req, options)
+      if (denied) {
+        send(denied)
+        return true
+      }
       send({ status: 200, body: await options.store.list() }, { conditional: true })
       return true
     }
 
     // S9 全量导出：GET /api/export，鉴权口径与读接口一致
-    if (segments[1] === 'export' && method === 'GET') {
-      if (!readAuth(req, options)) {
-        send({ status: 401, body: { error: options.token ? 'token 无效' : '只读接口已关闭：服务端未配置 API_TOKEN' } })
+    if (segments[1] === 'export' && segments.length === 2 && method === 'GET') {
+      const denied = ensureReadAuth(req, options)
+      if (denied) {
+        send(denied)
         return true
       }
       const result = await buildExport(options)
       const etag = exportEtagOf(result.body as PackExportBody)
-      const head = { ...headers, 'content-type': 'application/json; charset=utf-8', etag }
+      const { vary: _hinted, ...rest } = headers
+      const head: Record<string, string | number> = {
+        ...rest,
+        'content-type': 'application/json; charset=utf-8',
+        etag,
+        vary: varyHeader,
+      }
       if (ifNoneMatchHit(req, etag)) {
         res.writeHead(304, { ...head, 'cache-control': 'no-store' })
         res.end()
@@ -355,14 +392,10 @@ export async function handleApiRequest(
     }
 
     // S13 全量导入：POST /api/import，与 /api/export 同层（都在 campus 分支之前）。
-    // 鉴权与写接口一致：没配 token → 503，令牌错 → 401；publicRead:false 不另加规则。
-    if (segments[1] === 'import' && method === 'POST') {
-      if (!options.token) {
-        send({ status: 503, body: { error: '写接口未启用：服务端未配置 API_TOKEN' } })
-        return true
-      }
-      if (tokenOf(req) !== options.token) {
-        send({ status: 401, body: { error: 'token 无效' } })
+    if (segments[1] === 'import' && segments.length === 2 && method === 'POST') {
+      const denied = ensureWriteAuth(req, options)
+      if (denied) {
+        send(denied)
         return true
       }
       send(await buildImport(options, parseJsonBody(await readBody(req))))
@@ -371,9 +404,9 @@ export async function handleApiRequest(
 
     // 前缀配错了要明确 404；但写接口的鉴权必须先判 —— 否则匿名请求探一遍路径就能区分
     // 「路由不存在」和「鉴权失败」，等于免费送了个接口地图。
-    if (segments[1] !== 'campus') {
+    if (segments[1] !== 'campus' || segments.length > 3) {
       const isWrite = method === 'PUT' || method === 'POST' || method === 'DELETE'
-      if (isWrite && options.token && tokenOf(req) !== options.token) {
+      if (isWrite && options.token && !tokenMatches(tokenOf(req), options.token)) {
         send({ status: 401, body: { error: 'token 无效' } })
         return true
       }
@@ -384,15 +417,10 @@ export async function handleApiRequest(
     const packId = segments[2]
 
     if (method === 'GET') {
-      if (options.publicRead === false) {
-        if (!options.token) {
-          send({ status: 503, body: { error: '只读接口已关闭：服务端未配置 API_TOKEN' } })
-          return true
-        }
-        if (tokenOf(req) !== options.token) {
-          send({ status: 401, body: { error: 'token 无效' } })
-          return true
-        }
+      const denied = ensureReadAuth(req, options)
+      if (denied) {
+        send(denied)
+        return true
       }
       const id = packId ?? options.defaultPackId
       if (!id) {
@@ -408,18 +436,15 @@ export async function handleApiRequest(
     }
 
     if (method === 'PUT' || method === 'POST') {
-      if (!options.token) {
-        send({ status: 503, body: { error: '写接口未启用：服务端未配置 API_TOKEN' } })
-        return true
-      }
-      if (tokenOf(req) !== options.token) {
-        send({ status: 401, body: { error: 'token 无效' } })
+      const denied = ensureWriteAuth(req, options)
+      if (denied) {
+        send(denied)
         return true
       }
       const body = parseJsonBody(await readBody(req))
-      const idFromBody =
-        body && typeof body === 'object' && 'id' in body ? String((body as { id: unknown }).id) : undefined
-      const id = packId ?? idFromBody
+      const rawBodyId = body && typeof body === 'object' && !Array.isArray(body) ? (body as { id?: unknown }).id : undefined
+      const idFromBody = typeof rawBodyId === 'string' && rawBodyId.trim() ? rawBodyId.trim() : undefined
+      const id = packId ?? idFromBody ?? (method === 'PUT' ? options.defaultPackId : undefined)
       if (!id) {
         send({ status: 400, body: { error: '缺少 pack id' } })
         return true
@@ -456,9 +481,14 @@ export async function handleApiRequest(
  */
 export interface PackApiOptions {
   store: PackStore
-  version: string
+  version?: string
   publicRead?: boolean
   token?: string
+  allowAnonymousWrite?: boolean
+  defaultPackId?: string
+  storage?: string
+  corsOrigins?: string[]
+  distDir?: string
   now?: () => Date
 }
 
@@ -468,6 +498,11 @@ export function createPackApi(options: PackApiOptions) {
     version: options.version,
     publicRead: options.publicRead,
     token: options.token,
+    allowAnonymousWrite: options.allowAnonymousWrite,
+    defaultPackId: options.defaultPackId,
+    storage: options.storage,
+    corsOrigins: options.corsOrigins,
+    distDir: options.distDir,
     now: options.now ? () => options.now?.().getTime() ?? Date.now() : undefined,
   }
 

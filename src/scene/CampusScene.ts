@@ -692,7 +692,7 @@ export class CampusScene {
     const rawPoi = this.data.pois.find((item) => item.id === id)
     if (!rawPoi) return
     const poi = resolvedPoi(rawPoi, this.data.buildings)
-    const target = new THREE.Vector3(...poi.position)
+    const target = new THREE.Vector3(poi.position[0], Math.max(poi.position[1], 7.2), poi.position[2])
     const dist = Math.max(55, this.campusSize * 0.18)
     this.controls.minDistance = 60
     this.controls.maxDistance = Math.max(this.campusSize * 2, 1600)
@@ -735,7 +735,7 @@ export class CampusScene {
     const placed: { x: number; y: number; width: number }[] = []
     const level = poiDisplayLevel(this.camera.position.distanceTo(this.controls.target), this.campusSize)
     const ranked = this.labels.map((t) => {
-      this.tempVector.set(...t.marker.position).project(this.camera)
+      this.tempVector.set(t.marker.position[0], Math.max(t.marker.position[1], 7.2), t.marker.position[2]).project(this.camera)
       const kindPriority = t.marker.kind === 'landmark' ? 0 : t.marker.kind === 'gate' ? 1 : 2
       const width = Math.max(58, t.marker.name.length * 13 + 20)
       return { t, depth: this.tempVector.z, kindPriority, width, x: ((this.tempVector.x + 1) / 2) * w, y: ((-this.tempVector.y + 1) / 2) * h }

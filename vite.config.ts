@@ -14,9 +14,9 @@ export default defineConfig({
     {
       name: 'write-build-info',
       // Vite 会先清空 outDir，必须在产物写完后生成，不能放 prebuild。
-      writeBundle(options) {
+      async writeBundle(options) {
         if (!options.dir) return
-        return writeBuildInfo({ outDir: options.dir })
+        await writeBuildInfo({ outDir: options.dir })
       },
     },
   ],
@@ -35,6 +35,7 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             { name: 'three-vendor', test: /node_modules[\\/]three[\\/]/ },
+            { name: 'campus-data', test: /(?:packs|src[\\/]data|packages[\\/]campus-schema)[\\/]/ },
             { name: 'scene', test: /src[\\/]scene[\\/]/ },
           ],
         },

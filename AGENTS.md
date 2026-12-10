@@ -8,29 +8,40 @@ CNB 上的 NPC 角色定义在 `.cnb/settings.yml`，改人格就改这两处。
 
 ## Project Structure & Module Organization
 
-This repository is a Vite + TypeScript + Three.js project site for a 3D campus navigation system. The repo root hosts four HTML entries: `index.html` is the project landing page (positioning, capabilities, roadmap) and uses `src/landing/main.ts` with `src/landing/landing.css`; `plan.html` is the innovation-project plan report sharing the same landing styles; `demo.html` is the interactive 3D map built by `src/main.ts`; `editor.html` mounts the map editor from `src/editor/main.ts`. Shared map types and the default campus dataset live in `src/data/campusData.ts`; this is the main place to edit buildings, zones, roads, POIs, routes, and labels. `dist/` contains built static output for preview or deployment, and `.github/workflows/deploy.yml` contains deployment automation.
+This repository is a layered Vite + TypeScript + Three.js system for indoor-outdoor 3D campus navigation (see `docs/architecture.md` for the full 5-layer dependency specification):
+
+- **Authoritative Campus Packs (`packs/`)**: `packs/usts-tianping/` (`pack.json` metadata + `campus.json` outdoor geometry, road network, POIs, indoor floors/rooms/portals/connectors) is the single source of truth; `packs/demo-empty/` is the minimal empty pack template.
+- **Reusable Packages (`packages/`)**: `campus-schema` (`campus-pack/2` types, JSON Schema validator, v1→v2 migration), `campus-cli` (`validate` / `import` / `bundle`), and `campus-pack-store` (`FilePackStore`, `MemoryPackStore`, and `/api/*` HTTP handlers).
+- **Server & Native Shells (`apps/`)**: `apps/server/` is the zero-dependency Node self-hosted static + API server; `apps/android/` is the Kotlin + Jetpack Compose + Material 3 native shell.
+- **Web Entries & Layered Frontend (`src/`)**: Four root HTML entries — `index.html` (landing page, `src/landing/`), `plan.html` (innovation-project report, sharing `src/landing/`), `demo.html` (3D/indoor navigation map, `src/main.ts`), and `editor.html` (2D/3D + indoor floor editor, `src/editor/main.ts`). Core modules are separated into `src/core/` & `src/deeplink/` (shared view state & URL deep links), `src/data/` (pack adapters, live `/api/campus` fallback, road topology normalization, unified outdoor + indoor validation), `src/navigation/` (multi-mode runtime A* & multi-via route aggregation), `src/scene/` (`geo.ts` coordinate projection, mesh builders, on-demand Three.js renderer), `src/ui/` (map panels, indoor level switcher, route overlay), and `src/theme/` (Material 3 CSS tokens).
+- **Deployment & Verification (`deploy/`, `scripts/`, `dist/`)**: `dist/` holds built static output; `deploy/` contains systemd & Caddy templates; `.github/workflows/` and `.cnb.yml` run CI/CD.
 
 ## Build, Test, and Development Commands
 
-Install dependencies with:
+Install dependencies cleanly:
 
 ```bash
-npm install
+npm ci
 ```
 
-Run the local Vite dev server:
+Run the local Vite dev server (mounts `MemoryPackStore` seeded from `packs/` with zero-config local saving):
 
 ```bash
 npm run dev
 ```
 
-Type-check and build production assets into `dist/`:
+Run full type-checking, unit/regression tests, pack validation, production build, and self-hosted E2E verification:
 
 ```bash
+npx tsc --noEmit
+npm test
+npm run validate:pack
 npm run build
+npm run deploy:check
+npm run e2e:selfhost
 ```
 
-Preview the production build locally:
+Preview the static production build locally:
 
 ```bash
 npm run preview
@@ -38,19 +49,19 @@ npm run preview
 
 ## Coding Style & Naming Conventions
 
-Use TypeScript ES modules and keep imports explicit. Follow the existing two-space indentation, single-quoted strings in TypeScript, and semicolon-free style. Use `PascalCase` for exported interfaces and type aliases such as `CampusData`, `Building`, and `RouteDefinition`; use `camelCase` for variables and functions such as `createDefaultCampusData`. Data IDs should stay stable, lowercase, and hyphenated, for example `central-core` or `place-02`.
+Use TypeScript ES modules and keep imports explicit. Follow the existing two-space indentation, single-quoted strings in TypeScript, and semicolon-free style. Use `PascalCase` for exported interfaces and type aliases such as `CampusData`, `Building`, and `RouteSummary`; use `camelCase` for variables and functions such as `createDefaultCampusData`. Data IDs should stay stable, lowercase, and hyphenated, for example `central-core` or `place-02`.
 
-`tsconfig.json` enforces `noUnusedLocals`, `noUnusedParameters`, and `noFallthroughCasesInSwitch`; run `npm run build` before submitting changes.
+`tsconfig.json` covers `src`, `packages`, `apps/server`, `tests`, `tools`, `vite.config.ts`, and `vite-plugin-campus-api.ts` and enforces `noUnusedLocals`, `noUnusedParameters`, and `noFallthroughCasesInSwitch`; run `npx tsc --noEmit` and `npm run build` before submitting changes.
 
 ## Testing Guidelines
 
-Pure logic has Vitest coverage: run `npm test`. Treat `npm test` plus `npm run build` as the required verification step. For UI or rendering changes, also run `npm run dev` or `npm run preview` and manually verify camera controls, building selection, route rendering, labels, responsive layout, and the landing page in both light and dark themes. Place new tests near the code they cover or under a dedicated `src/**/__tests__/` directory, and document any new command in `package.json`.
+Pure logic and DOM/API contracts have Vitest coverage: run `npm test`. Treat `npx tsc --noEmit`, `npm test`, `npm run validate:pack`, and `npm run build` as the required verification baseline (plus `npm run e2e:selfhost` and `npm run deploy:check` when touching `packages/campus-pack-store`, `apps/server`, or `deploy/`). For UI or rendering changes, also run `npm run dev` or `npm run preview` and verify camera controls, building selection, indoor floor switching, route rendering, labels, responsive layout, and both light and dark themes. Place new tests under `tests/` or alongside the covered module in `src/**`, and document any new command in `package.json`.
 
 ## Commit & Pull Request Guidelines
 
-Recent history uses short imperative messages and occasional Conventional Commit prefixes, for example `feat: add in-demo map editor` and `Refactor main.ts: Simplify UI...`. Prefer `feat:`, `fix:`, `refactor:`, or a concise imperative subject.
+Recent history uses short imperative messages and Conventional Commit prefixes (`feat:`, `fix:`, `refactor:`, `docs:`).
 
-Pull requests should include a brief description, verification commands run, and screenshots or screen recordings for visual changes. Link related issues when available. For data edits in `src/data/campusData.ts`, summarize the affected campus areas, landmarks, or route changes.
+Pull requests should include a brief description, live verification command outputs, and screenshots or screen recordings for visual changes. Link related issues when available. For spatial data edits in `packs/usts-tianping/`, summarize the affected campus areas, landmarks, indoor floors, or road network changes and attach `npm run validate:pack` output.
 
 ## Security & Configuration Tips
 

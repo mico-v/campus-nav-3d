@@ -143,8 +143,9 @@ export function planRoute(
     return routeError('unreachable', '这两栋建筑之间不可达，请换一个终点')
   }
   const path = result.nodePath
-  const stops: RouteStop[] = path.filter((id) => !id.startsWith('__runtime-')).map((nodeId, index) => {
-    const role: RouteStop['role'] = index === 0 ? 'origin' : index === path.length - 1 ? 'destination' : 'via'
+  const visiblePath = path.filter((id) => !id.startsWith('__runtime-'))
+  const stops: RouteStop[] = visiblePath.map((nodeId, index) => {
+    const role: RouteStop['role'] = index === 0 ? 'origin' : index === visiblePath.length - 1 ? 'destination' : 'via'
     const name = role === 'origin'
       ? data.buildings[originIndex]?.name ?? stopLabel(nodeId, network)
       : role === 'destination'

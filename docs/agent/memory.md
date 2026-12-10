@@ -1,6 +1,6 @@
 # 项目记忆台账
 
-最后校准：2026-11-18。改这一份就是改项目的「记忆」，写法见文末规则。
+最后校准：2026-12-10。改这一份就是改项目的「记忆」，写法见文末规则。
 
 ## 一句话定位
 
@@ -10,12 +10,12 @@ UI 各校自持；差异化压在室内精度、地点级 UGC、深链三件事�
 ## 技术基线（可直接引用的数字）
 
 - 技术栈：Vite + TypeScript + Three.js；四个 HTML 入口 `index.html`（落地页）、`plan.html`（计划报告）、
-  `demo.html`（3D 原型）、`editor.html`（地图编辑器）；`vite.config.ts` 的 `rolldownOptions.input` 必须四个都列。
-- 数据：`src/data/campusData.ts` 与 `src/data/campus.json` —— 75 建筑 / 7 分区 / 2 水体 / 5 场地 /
-  14 条道路（roadNetwork 39 节点、42 段）。
-- 测试：`npm test`（vitest）28 文件 168 项全绿；`npm run build`（tsc + vite build）通过。
-- 线上：GitHub Pages 绑 `https://map.mioc.cc/`；`mico-v.github.io/campus-nav-3d/` 会 301 过去。
-- CI：GitHub Actions（`.github/workflows/deploy.yml`，部署）；CNB 云原生构建（`.cnb.yml`，push/PR 跑
+  `demo.html`（3D 原型）、`editor.html`（地图编辑器）；`vite.config.ts` 的 `rolldownOptions.input` 必须四个都列，构建拆出 `three-vendor`、`campus-data`、`scene` 三个共享缓存块。
+- 数据：`packs/usts-tianping/`（`pack.json` + `campus.json`）为唯一静态真值 —— **88** 建筑 / **7** 分区 / **2** 主水体 / **5** 场地 /
+  **27** 条编辑道路（`roadNetwork` **207** 节点、**210** 段）/ **63** 条包内 POI（含室内店面派生共 **65** 条运行时 POI）。
+- 测试：`npm test`（vitest）**97** 文件 **836** 项全绿；`npx tsc --noEmit`（覆盖 `src` / `packages` / `apps/server` / `tests` / `tools` / Vite 配置）、`npm run validate:pack`、`npm run build`、`npm run deploy:check`、`npm run e2e:selfhost` 均通过。
+- 线上：GitHub Pages 绑 `https://map.mioc.cc/`；`mico-v.github.io/campus-nav-3d/` 会 301 过去；需要在线改图落盘时由 `apps/server` 自托管单进程同时托管静态页与 `/api/*`。
+- CI：GitHub Actions（`.github/workflows/deploy.yml` 部署、`android.yml` 原生壳检查）；CNB 云原生构建（`.cnb.yml`，push/PR 跑
   install + build + test，4 核约 25s）。
 - 许可：代码 AGPL-3.0-only（`LICENSE` + `NOTICE.md` 四条硬要求）；数据 CC BY-SA 4.0；OSM 派生数据 ODbL 署名；
   模型在 `packs/<campus>/assets/registry.json` 里标 `license` / `attribution`。
@@ -24,10 +24,11 @@ UI 各校自持；差异化压在室内精度、地点级 UGC、深链三件事�
 
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
-| M1 | 通用化底座：JSON Schema + `campus-import` / `campus-validate` / `campus-bundle` 三 CLI，数据迁入 `packs/usts-tianping/` | 已完成：S1–S5 全部合入（PR #8/#10/#11/#13/#12），三子命令可用，232 项单测全绿 |
-| M2 | 双模与室内：3D/2D 共享 `ViewState`；楼层层多边形拉伸 + 显式竖向连接表 | 未开工，依赖 M1 |
-| M3 | 信息与活动：地点级 post/event（必须锚 `placeId`、带 `expiresAt`） | 未开工 |
-| M4 | 客户端与开放：原生壳、深链 `/go?...` 与短链、开放数据 | 原生壳骨架（PR #9）与 N2 搜索/JS 桥（PR #14）已合，Android CI 绿 |
+| M1 | 通用化底座：JSON Schema + `campus-import` / `campus-validate` / `campus-bundle` 三 CLI，数据迁入 `packs/usts-tianping/` | 已完成：S1–S5 全部合入（PR #8/#10/#11/#13/#12），三子命令可用 |
+| M2 | 双模与室内：3D/2D 共享 `ViewState`；楼层/房间多边形/门点/竖向连接 Schema、楼层条与编辑器室内平面 | 核心已完成：室内 Schema、地图页楼层/店面切换条、编辑器室内平面（房间/门点/竖向连接）与统一保存校验均已落地 |
+| M3 | 信息与活动：地点级 post/event（必须锚 `placeId`、带 `expiresAt`） | 待开工（前期已完成二食堂等点位去重与别名归一） |
+| M4 | 客户端与开放：原生壳、深链 `/go?...` 与短链、开放数据 | 原生壳骨架（PR #9）、搜索/JS 桥/离线重试/我的页（PR #14 及后续收敛）与统一深链解析器已落地 |
+| M5 / M6 | 详情面板、多途经点多模式导航、数据源适配与自托管读写部署 | 已完成：建筑九字段详情、步行/骑行/车行 + 途经点导航、`apps/server` 自托管落盘/导入导出与在线自动探测回落均已完整验证 |
 
 ## 已定决策（带日期）
 
@@ -47,10 +48,10 @@ UI 各校自持；差异化压在室内精度、地点级 UGC、深链三件事�
 - 2026-11-18：M1 整阶段完成——`campus-validate` 现有 `validate` / `import` / `bundle` 三个子命令，`packs/usts-tianping` 与 `packs/demo-empty` 均零错误，232 项单测全绿。
 - 2026-11-18：新增 `tools/project-status.mjs`（`npm run status`）作为唯一追踪入口：里程碑、在飞 PR、派工 issue、停滞提醒四段；WIP 上限 3。
 - 2026-11-18：M4-N2 合入（PR #14）：壳内 Material 3 搜索栏、底部两格导航、白名单 JS 桥、主题变量注入；Android 侧单测 13 项在 GitHub Actions 上绿。
+- 2026-12-10：全仓架构与稳定性收敛（负责人直派）：确立五层单向架构规范（`docs/architecture.md`），统一 POI 三维坐标契约 `[x, elevation, z]`，移除 `PackStore` 误加的 `bounds.min` 二次偏移并补齐 `roadNetwork` 与 `schema` 字段保持，前后端统一室内外保存校验闸门，加固 `PUBLIC_READ=0` 读鉴权与定长令牌比对，借助 `x-campus-api: 1` 头实现自托管 `/demo` 在线数据自动同步与静态 Pages 零 404 回落，补齐 Android 壳搜索跳转/离线横幅/我的页，全仓单测升至 97 文件 836 项全绿。
 
 ## 已知坑
 
-- 数据涨到 39 节点 / 42 段后，`index.html` 与 `README.md` 仍写「38 节点 / 41 段」——文案未回写。
 - `.cnb.yml` 的分支键只认精确名、glob 和 `$` 兜底；写错（例如 `(**)`）不会报语法错，只是流水线永远不触发。
 - 本机 1.6G 内存跑不动大构建；vitest 全量在本机约 44s，在 CNB 4 核约 3.5s。
 - 本机无完整 chromium，e2e 与 WebGL 截图不可用；需要时在 CNB 节点上跑。
@@ -60,12 +61,12 @@ UI 各校自持；差异化压在室内精度、地点级 UGC、深链三件事�
 - Android 侧本机无法编译，NPC 的 Kotlin 代码错误只能由 GitHub Actions 暴露；合 Android 片前必须先看该 PR 的 Android check。
 - Android 单元测试跑在 JVM 上，`android.jar` 里的 `org.json` 是桩：需要 `testImplementation("org.json:json:…")` 才能测桥接解析。
 - Kotlin 里构造参数名与成员方法同名（`onTitle`）会互相遮蔽，`onTitle(title)` 会递归调自身；回调属性要另起名（`titleListener`）。
+- 纯静态 Pages 下浏览器若请求不存在的 `/api/*` 会记一条控制台 404 错误并触发 Playwright 验收红灯；在线数据探测必须先对当前页发同源 `HEAD` 检查 `x-campus-api: 1` 响应头。
 
 ## 进行中的人与事
 
 - 角色分工：负责人（本人）、数据建模、前端可视化、测试文档、指导老师。公开文档只写角色，不写姓名。
-- 当前动作：M1 已完成（三 CLI 齐）、M4 前两片已合；下一步是 M2 双模与室内的切片拆分（待规划），以及 N3 深链 intent。
-- 同批待修项：节点数文案（38/41 → 39/42，随 #3 落地）与 README 的许可证/开发环境两节（已补）。
+- 当前动作：M1、M2 室内核心、M5 详情与导航、自托管部署及全仓架构收敛均已落地；下一步推进多栋教学楼室内实测数据录入与 M3 地点级活动/信息模块。
 
 ## 未决问题
 
