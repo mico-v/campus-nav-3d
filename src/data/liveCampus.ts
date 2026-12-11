@@ -12,7 +12,7 @@
 import { apiToken, apiUrl, isRemoteApi } from './apiClient.ts'
 import { prepareCampusData, type CanonicalCampusData, type PoiMarker } from './campusData.ts'
 import { assertValidCampusData } from './campusValidation.ts'
-import { M5A_DEMO_BUILDING_FIELDS } from './m5aDemoFields.ts'
+import { applyDemoIndoorShowcase } from './m5aDemoFields.ts'
 
 export interface LiveCampusLoadOptions {
   fetchFn?: typeof fetch
@@ -39,14 +39,6 @@ function enrichRuntimeCampusData(data: CanonicalCampusData): CanonicalCampusData
   const indoorPois: PoiMarker[] = []
 
   for (const building of data.buildings) {
-    const demo = M5A_DEMO_BUILDING_FIELDS[building.id]
-    if (demo) {
-      if (!building.floors?.length && demo.floors) building.floors = demo.floors
-      if (!building.facilities?.length && demo.facilities) building.facilities = demo.facilities
-      if (!building.info && demo.info) building.info = demo.info
-      if (!building.entrance && demo.entrance) building.entrance = demo.entrance
-    }
-
     for (const floor of building.floors ?? []) {
       const level = typeof floor.level === 'number' ? floor.level : 0
       for (const room of floor.rooms ?? []) {
@@ -71,6 +63,7 @@ function enrichRuntimeCampusData(data: CanonicalCampusData): CanonicalCampusData
   if (indoorPois.length > 0) {
     data.pois = [...data.pois, ...indoorPois]
   }
+  applyDemoIndoorShowcase(data)
   return data
 }
 

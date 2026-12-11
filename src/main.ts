@@ -5,7 +5,19 @@ import { loadLiveCampusOrFallback } from './data/liveCampus'
 import { CampusScene } from './scene/CampusScene'
 import { ViewState, type LayerKey } from './core/view/state'
 import { pickEntity, type PickedEntity } from './interaction'
-import { renderEntityList, renderDetails, renderFilterChips, searchEntities, updateSelectionToast, escapeHtml, type EntityFilter } from './ui/panel'
+import {
+  renderEntityList,
+  renderDetails,
+  renderFilterChips,
+  renderIndoorShowcase,
+  searchEntities,
+  updateSelectionToast,
+  escapeHtml,
+  type EntityFilter,
+  type EntitySelection,
+} from './ui/panel'
+import { resolvePoiIndoorLevel, resolvePoiParentBuildingIndex } from './ui/find'
+import { mountCameraHud } from './ui/camera-hud'
 import { chooseScaleBar, metersPerPixel } from './ui/scale'
 import { mountWebglFallback, probeWebgl } from './ui/webgl-fallback'
 import { siteNavHtml } from './ui/site-nav'
@@ -37,22 +49,27 @@ app.innerHTML = `
   <header class="appbar">
     <a class="brand" href="./index.html" aria-label="返回项目首页"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">CampusNav<span class="brand-dim"> 3D</span></span></a>
     <div class="searchbox" role="search">
-      <label class="visually-hidden" for="entity-search">搜索建筑或地点</label>
-      <input id="entity-search" type="search" placeholder="搜索建筑 / 地点" autocomplete="off" enterkeyhint="search" />
+      <label class="visually-hidden" for="entity-search">搜索建筑、室内教室或地点</label>
+      <input id="entity-search" type="search" placeholder="搜索建筑 / 教室（如 C4-302）/ 地点" autocomplete="off" enterkeyhint="search" />
       <div id="search-results" class="search-results" role="listbox" aria-live="polite"></div>
     </div>
     ${siteNavHtml('demo')}
     <button type="button" class="icon-button" id="theme-toggle" aria-label="切换深浅主题" title="切换深浅主题">◐</button>
   </header>
+  <div class="camera-hud" id="camera-hud"></div>
   <div class="indoor-levels" id="indoor-levels" hidden></div>
   <aside class="sidebar" id="sidebar" data-drawer="peek" aria-label="地图面板">
     <button type="button" class="drawer-handle" id="drawer-handle" aria-label="收起或展开面板"><span></span></button>
+    <section class="card showcase-card" aria-label="3D 室内样板导览">
+      <div class="section-head"><h2>室内 3D 样板</h2><span class="muted">一键剖切楼层</span></div>
+      <div class="showcase-grid" id="indoor-showcase"></div>
+    </section>
     <section class="card">
       <div class="section-head"><h2>图层</h2><span class="muted" id="layer-summary"></span></div>
       <div class="layer-grid" id="layer-controls"></div>
     </section>
     <section class="card">
-      <div class="section-head"><h2>对象列表</h2><span class="muted">建筑 / 地标</span></div>
+      <div class="section-head"><h2>对象列表</h2><span class="muted">建筑 / 室内 / 地标</span></div>
       <div id="entity-filters" class="filter-chips" role="group" aria-label="按分类筛选对象"></div>
       <div id="entity-list" class="entity-list"></div>
     </section>
@@ -71,7 +88,7 @@ app.innerHTML = `
     <div class="sb-legend" aria-label="图例"><div><span class="swatch lake"></span>水域</div><div><span class="swatch sports"></span>场地</div><div><span class="swatch academic"></span>教学建筑</div><div><span class="swatch dorm"></span>生活建筑</div><div><span class="swatch selected"></span>当前选择</div></div>
     <div class="map-scale" role="img" aria-label="地图比例尺"><span class="map-scale-bar" id="map-scale-bar"></span><span class="map-scale-label" id="map-scale-label">—</span></div>
     <div class="sb-tools" aria-label="地图操作">
-      <button type="button" id="reset-camera" title="重置视角">重置</button>
+      <button type="button" id="reset-camera" title="退出剖切并重置视角">重置</button>
       <button type="button" id="fit-camera" title="适应全图">全图</button>
     </div>
   </footer>`
@@ -80,7 +97,7 @@ const scaleBarEl = document.querySelector<HTMLElement>('#map-scale-bar')
 const scaleLabelEl = document.querySelector<HTMLElement>('#map-scale-label')
 
 const $ = <T extends HTMLElement>(sel: string): T => { const el = document.querySelector<T>(sel); if (!el) throw new Error(`UI element missing: ${sel}`); return el }
-const sceneHost = $<HTMLDivElement>('#scene'), labelLayer = $<HTMLDivElement>('#label-layer'), heroTitle = $<HTMLElement>('#hero-title'), entityList = $<HTMLDivElement>('#entity-list'), filterChips = $<HTMLDivElement>('#entity-filters'), details = $<HTMLDivElement>('#details'), toast = $<HTMLDivElement>('#selection-toast'), search = $<HTMLInputElement>('#entity-search'), searchResults = $<HTMLDivElement>('#search-results'), layerControls = $<HTMLDivElement>('#layer-controls'), layerSummary = $<HTMLSpanElement>('#layer-summary'), sidebar = $<HTMLElement>('#sidebar'), detailCard = $<HTMLElement>('#detail-card'), detailClose = $<HTMLButtonElement>('#detail-close')
+const sceneHost = $<HTMLDivElement>('#scene'), labelLayer = $<HTMLDivElement>('#label-layer'), heroTitle = $<HTMLElement>('#hero-title'), entityList = $<HTMLDivElement>('#entity-list'), filterChips = $<HTMLDivElement>('#entity-filters'), indoorShowcase = $<HTMLDivElement>('#indoor-showcase'), details = $<HTMLDivElement>('#details'), detailTitle = $<HTMLElement>('#detail-title'), detailSubtitle = $<HTMLElement>('#detail-subtitle'), toast = $<HTMLDivElement>('#selection-toast'), search = $<HTMLInputElement>('#entity-search'), searchResults = $<HTMLDivElement>('#search-results'), layerControls = $<HTMLDivElement>('#layer-controls'), layerSummary = $<HTMLSpanElement>('#layer-summary'), sidebar = $<HTMLElement>('#sidebar'), detailCard = $<HTMLElement>('#detail-card'), detailClose = $<HTMLButtonElement>('#detail-close'), cameraHudHost = $<HTMLDivElement>('#camera-hud')
 const dataSource = createDataSource({ kind: 'static' })
 const pack = await dataSource.load()
 const data = await loadLiveCampusOrFallback(toCampusData(pack))
@@ -88,15 +105,12 @@ const data = await loadLiveCampusOrFallback(toCampusData(pack))
 /** M2-C + M4-A：?q= 与 ?building=&level= 走同一个解析器，互不覆盖。非法参数整条回落。 */
 function resolveDeepLink(href: string): DeepLinkState | null {
   const url = new URL(href, window.location.origin)
-  // demo.html 是壳内入口；M4-A 对 .html 只放行单参数 ?q=（遗留锁）。
-  // 用包名换掉入口文件名，让同一解析器一次吃下 q + building + level，不另写一套解析。
   const isEntry = /\.html$/.test(url.pathname)
   const normalized = isEntry
     ? `${url.origin}/usts-tianping${url.search}${url.hash}`
     : href
   const parsed = parseDeepLink(normalized)
   if (!parsed || !('pack' in parsed)) return null
-  // 老 ?q= 单参数链接：保留 M4-A 的默认 pack 语义。
   return parsed
 }
 const deepLink = resolveDeepLink(window.location.href)
@@ -111,12 +125,38 @@ const view = new ViewState<PickedEntity>(initialSelection)
 
 /** 室内楼层状态：null = 整楼视图；只对带 floors 的建筑开放。 */
 let indoorLevel: number | null = null
+
+function resolveIndoorBuildingIndex(entity: PickedEntity | null): number | null {
+  if (!entity) return null
+  if (entity.kind === 'building') return entity.index
+  if (entity.kind === 'room') return entity.buildingIndex
+  if (entity.kind === 'poi') {
+    const poi = data.pois.find((item) => item.id === entity.id)
+    const idx = resolvePoiParentBuildingIndex(data, poi)
+    return idx >= 0 ? idx : null
+  }
+  return null
+}
+
+function resolvePickedRoomId(entity: PickedEntity | null): string | null {
+  if (!entity) return null
+  if (entity.kind === 'room') return entity.roomId
+  if (entity.kind === 'poi') {
+    const poi = data.pois.find((item) => item.id === entity.id)
+    return resolvePoiParentBuildingIndex(data, poi) >= 0 && poi ? poi.id : null
+  }
+  return null
+}
+
 function applyIndoorState(entity: PickedEntity | null, requestedLevel: number | null): void {
-  const building = entity?.kind === 'building' ? data.buildings[entity.index] : undefined
+  const bIdx = resolveIndoorBuildingIndex(entity)
+  const building = bIdx !== null ? data.buildings[bIdx] : undefined
   indoorLevel = requestedLevel === null ? null : normalizeIndoorLevel(building, requestedLevel)
 }
+
 // 首屏深链：楼合法才解析层；非法楼/层都优雅回落整楼视图，不白屏。
 applyIndoorState(initialSelection, deepLink?.level ?? null)
+
 /** 探测过了也可能在建渲染器时抛（上下文数量到上限、驱动崩）：兜底提示之后照旧把错误抛出去。 */
 function createScene(host: HTMLDivElement, labels: HTMLDivElement): CampusScene {
   try {
@@ -148,7 +188,7 @@ if (import.meta.env.DEV) {
     const index = data.buildings.findIndex((building) => building.name.includes(name))
     if (index < 0) return false
     campus.setEditorSelection({ kind: 'building', index })
-    campus.focusBuilding(index)
+    campus.focusBuilding(index, { animate: false })
     return true
   }
 }
@@ -163,6 +203,7 @@ if (import.meta.env.DEV) {
       maxDistance: number
       viewport: [number, number]
       buildings: { count: number; tallest: { name: string; height: number }; median: number }
+      indoor: ReturnType<CampusScene['getIndoorState']>
     }
     __campusFocusPublic?: (name: string) => boolean
   }
@@ -189,15 +230,17 @@ if (import.meta.env.DEV) {
         tallest: { name: data.buildings[tallestIndex].name, height: data.buildings[tallestIndex].height },
         median: heights.length ? heights[Math.floor(heights.length / 2)] : 0,
       },
+      indoor: campus.getIndoorState(),
     }
   }
   acceptanceWindow.__campusFocusPublic = (name) => {
     const index = data.buildings.findIndex((building) => building.name.includes(name))
     if (index < 0) return false
-    campus.focusBuilding(index)
+    campus.focusBuilding(index, { animate: false })
     return true
   }
 }
+
 let renderScheduled = false
 let renderPending = true
 const requestRender = (): void => {
@@ -210,9 +253,34 @@ const requestRender = (): void => {
     renderPending = false
     campus.render(time / 1000)
     updateScaleBar()
+    cameraHud.update(campus.getCameraOrientation())
   })
 }
+campus.onFrameRequest = requestRender
 campus.controls.addEventListener('change', requestRender)
+
+const cameraHud = mountCameraHud(cameraHudHost, {
+  onToggle2D3D: () => {
+    campus.toggleTopDownOr3D({ animate: true })
+    requestRender()
+  },
+  onSteer: (dAz, dPol) => {
+    campus.steerCamera(dAz, dPol)
+    requestRender()
+  },
+  onZoomIn: () => {
+    campus.zoomByFactor(0.7, { animate: true })
+    requestRender()
+  },
+  onZoomOut: () => {
+    campus.zoomByFactor(1.42, { animate: true })
+    requestRender()
+  },
+  onResetOverview: () => {
+    campus.setOverviewCamera({ animate: true })
+    requestRender()
+  },
+})
 
 /* ---------- 比例尺：随相机视距变化，1 场景单位 = 1 米 ---------- */
 
@@ -243,7 +311,7 @@ const routeState: NavigationRouteState = {
 }
 
 // M5-B 兼容入口 planRouteBetweenBuildings 仍由 route.ts 导出；M5-C 用带错误码的 planRoute 做渲染判定。
-function applyRoute(): void {
+function applyRoute(animateCamera = false): void {
   if (routeState.origin === null || routeState.destination === null) {
     routeState.summary = null
     routeState.error = null
@@ -260,15 +328,17 @@ function applyRoute(): void {
   })
   routeState.summary = result.route
   routeState.error = result.error
-  // 任何 error 都不进渲染：保留上一次无路线状态，绝不画半条线。
   routeOverlay.setRoute(result.route)
   navUi.update(data, routeState)
   const bounds = routeOverlay.bounds()
   if (bounds) {
-    campus.controls.target.set(bounds.center[0], 0, bounds.center[1])
-    const distance = Math.max(90, bounds.size * 1.8)
-    campus.camera.position.set(bounds.center[0] - distance * 0.65, distance * 0.85, bounds.center[1] + distance * 0.75)
-    campus.controls.update()
+    if (indoorLevel !== null) {
+      indoorLevel = null
+      campus.setIndoorView(null, null)
+      syncIndoorUrl()
+      syncUi()
+    }
+    campus.focusBounds(bounds.center, bounds.size, { animate: animateCamera })
   }
   requestRender()
 }
@@ -279,36 +349,26 @@ const navUi = mountNavigationUi($<HTMLElement>('#navigation-ui'), {
     routeState.via = via.filter((index) => Number.isInteger(index) && index >= 0 && data.buildings[index])
     routeState.destination = destination >= 0 && data.buildings[destination] ? destination : null
     routeState.mode = isNavigationMode(mode) ? mode : 'pedestrian'
-    applyRoute()
+    applyRoute(true)
   },
   onModeChange: (mode) => {
     routeState.mode = mode
-    applyRoute()
+    applyRoute(true)
   },
   onClear: () => {
     routeState.origin = null
     routeState.via = []
     routeState.destination = null
-    applyRoute()
+    applyRoute(false)
   },
   onPickModeChange: () => requestRender(),
 })
-// 摘要卡独立浮在地图上，不放侧栏内：详情卡展开时也不会把路线信息挡住（M5-A 零重叠）。
 const navSummaryEl = app.querySelector<HTMLElement>('#nav-summary')
 if (navSummaryEl) app.appendChild(navSummaryEl)
 navUi.update(data, routeState)
-// M5-C 首屏深链：?from=&to= 与 ?q= / ?building=&level= 并存，只把路线交给导航层。
 if (routeState.origin !== null && routeState.destination !== null) applyRoute()
 if (import.meta.env.DEV) {
   ;(window as Window & { __m5bRouteOverlay?: () => number }).__m5bRouteOverlay = () => campus.scene.getObjectByName('m5b-route-overlay')?.children.length ?? -1
-}
-
-campus.setDisplayOptions({ ...view.layers, showEditorAids: false })
-campus.setDataAndSelection(data, initialSelection?.kind === 'building' ? initialSelection.index : 0)
-campus.resize()
-campus.setOverviewCamera()
-if (deepLinkBuildingIndex >= 0 && routeState.origin === null && routeState.destination === null) {
-  campus.focusBuilding(deepLinkBuildingIndex)
 }
 
 /* ---------- 主题：与 landing 共用令牌表（src/theme/tokens.css）与 localStorage 键 ---------- */
@@ -340,14 +400,26 @@ function applyTheme(theme: Theme): void {
   try { localStorage.setItem(THEME_KEY, theme) } catch { /* 隐私模式写不进就算了 */ }
   themeButton.textContent = theme === 'dark' ? '☀' : '◐'
   themeButton.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false')
+  campus.setTheme(theme)
   syncThemeColor()
   requestRender()
 }
-// 首屏内联脚本已回放过主题；这里只兜底（脚本被拦下时）
 if (root.dataset.theme !== 'dark' && root.dataset.theme !== 'light') root.dataset.theme = resolveTheme()
 applyTheme(root.dataset.theme === 'dark' ? 'dark' : 'light')
+
+campus.setDisplayOptions({ ...view.layers, showEditorAids: false })
+campus.setDataAndSelection(data, initialSelection?.kind === 'building' ? initialSelection.index : 0)
+campus.resize()
+campus.setOverviewCamera()
+if (deepLinkBuildingIndex >= 0 && routeState.origin === null && routeState.destination === null) {
+  if (indoorLevel !== null) {
+    campus.setIndoorView(deepLinkBuildingIndex, indoorLevel, null, { animate: false, focus: true })
+  } else {
+    campus.focusBuilding(deepLinkBuildingIndex, { animate: false })
+  }
+}
+
 themeButton.addEventListener('click', () => applyTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'))
-// 用户没手动选过就跟着系统走，别把系统切深色的人锁在浅色里
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
   if (!readStoredTheme()) applyTheme(systemPrefersDark() ? 'dark' : 'light')
 })
@@ -379,7 +451,6 @@ function setDrawer(state: DrawerState): void {
 }
 syncDrawerOffset()
 
-// 手柄：按下后上下拖动 = 按落点吸附；没拖动就是轻点，三档循环。
 const drawerHandle = $<HTMLButtonElement>('#drawer-handle')
 const drawerSnapPx = (state: DrawerState): number =>
   state === 'peek' ? cssPx('--drawer-peek-height', 50) : window.innerHeight * DRAWER_VH[state]
@@ -439,14 +510,13 @@ const layerDefs = [
 ] as const
 layerControls.innerHTML = layerDefs.map(([key, label]) => `<label class="toggle"><input type="checkbox" data-layer="${key}" ${view.layers[key] ? 'checked' : ''}><span>${label}</span></label>`).join('')
 
-// 分类筛选（s4）：chip 选中态与列表同步，搜索框输入时保持当前分类。
 let activeFilter: EntityFilter = 'all'
 
 /** 把室内状态写回 URL；只动 building/level 两个键，保留 ?q= 与其它查询参数。 */
 function syncIndoorUrl(): void {
   const url = new URL(window.location.href)
-  const selected = view.selected
-  const building = selected?.kind === 'building' ? data.buildings[selected.index] : undefined
+  const bIdx = resolveIndoorBuildingIndex(view.selected)
+  const building = bIdx !== null ? data.buildings[bIdx] : undefined
   if (building && indoorLevel !== null) {
     url.searchParams.set('building', building.id)
     url.searchParams.set('level', String(indoorLevel))
@@ -460,64 +530,196 @@ function syncIndoorUrl(): void {
   }
 }
 
+function enterBuildingFloor(buildingIndex: number, level: number, pickedRoomId: string | null = null): void {
+  const building = data.buildings[buildingIndex]
+  if (!building) return
+  const validLevel = normalizeIndoorLevel(building, level)
+  if (validLevel === null) return
+  if (pickedRoomId && !data.pois.some((poi) => poi.id === pickedRoomId)) {
+    view.setSelected({ kind: 'room', buildingIndex, level: validLevel, roomId: pickedRoomId })
+  } else {
+    view.setSelected({ kind: 'building', index: buildingIndex })
+  }
+  dismissedDetail = null
+  indoorLevel = validLevel
+  syncIndoorUrl()
+  campus.setEditorSelection({ kind: 'building', index: buildingIndex })
+  campus.setIndoorView(buildingIndex, indoorLevel, pickedRoomId, { animate: true, focus: true })
+  requestRender()
+  syncUi()
+}
+
+function exitIndoorToBuilding(): void {
+  const bIdx = resolveIndoorBuildingIndex(view.selected)
+  indoorLevel = null
+  campus.setIndoorView(null, null)
+  if (bIdx !== null && data.buildings[bIdx]) {
+    view.setSelected({ kind: 'building', index: bIdx })
+    campus.setEditorSelection({ kind: 'building', index: bIdx })
+    campus.focusBuilding(bIdx, { animate: true })
+  }
+  syncIndoorUrl()
+  requestRender()
+  syncUi()
+}
+
+function handleNonPoiRoomChip(roomId: string): boolean {
+  if (data.pois.some((poi) => poi.id === roomId)) return false
+  const bIdx = resolveIndoorBuildingIndex(view.selected)
+  if (bIdx === null || indoorLevel === null) return false
+  const targetLevel = indoorLevel
+  window.setTimeout(() => select({ kind: 'room', buildingIndex: bIdx, level: targetLevel, roomId }), 0)
+  return true
+}
+
 const indoorHost = $<HTMLElement>('#indoor-levels')
 const indoorBar = mountIndoorLevels(indoorHost, {
   data,
   onSelect: (level) => {
-    if (!view.selected || view.selected.kind !== 'building') return
-    applyIndoorState(view.selected, level)
-    syncIndoorUrl()
-    indoorBar.update(data.buildings[view.selected.index], indoorLevel)
-    requestRender()
+    const bIdx = resolveIndoorBuildingIndex(view.selected)
+    if (bIdx === null) return
+    enterBuildingFloor(bIdx, level, null)
   },
   onSelectRoom: (roomId) => {
+    if (handleNonPoiRoomChip(roomId)) return
     if (!data.pois.some((poi) => poi.id === roomId)) return
     // select() 会触发 syncUi() 重建楼层条；下一拍再选，避免点击回调里递归渲染。
     window.setTimeout(() => select({ kind: 'poi', id: roomId }), 0)
   },
   onExit: () => {
-    if (!view.selected || view.selected.kind !== 'building') return
-    applyIndoorState(view.selected, null)
-    syncIndoorUrl()
-    indoorBar.update(data.buildings[view.selected.index], indoorLevel)
-    requestRender()
+    exitIndoorToBuilding()
   },
 })
 
 function syncUi(): void {
   heroTitle.textContent = data.name
+  const indoorBuildingIdx = resolveIndoorBuildingIndex(view.selected)
+  const indoorBuilding = indoorBuildingIdx !== null ? data.buildings[indoorBuildingIdx] : undefined
+  const activeRoomId = resolvePickedRoomId(view.selected)
+
+  renderIndoorShowcase(data, indoorBuildingIdx, indoorLevel, indoorShowcase)
   renderFilterChips(filterChips, activeFilter)
-  renderEntityList(data, view.selected, entityList, search.value, activeFilter)
-  // 详情卡是浮在图上的一块独立卡片（§6.3）：选中才出，关掉后重新选中还会再弹。
-  renderDetails(data, view.selected, details)
-  // 手动关掉的卡片不许被下一次 syncUi（切图层、拉抽屉）又弹回来。
+  const panelSelection: EntitySelection | null = view.selected
+    ? (view.selected.kind === 'room'
+      ? { kind: 'room', buildingIndex: view.selected.buildingIndex, level: view.selected.level, roomId: view.selected.roomId }
+      : view.selected)
+    : null
+  renderEntityList(data, panelSelection, entityList, search.value, activeFilter)
+  renderDetails(data, panelSelection, details, indoorLevel)
+
+  const sel = view.selected
+  if (sel?.kind === 'room') {
+    const b = data.buildings[sel.buildingIndex]
+    const fl = b?.floors?.find((f) => f.level === sel.level)
+    const flName = fl?.name || `${sel.level + 1}F`
+    detailTitle.textContent = '室内 3D 空间'
+    detailSubtitle.textContent = b ? `${b.name} · ${flName}` : ''
+  } else if (sel?.kind === 'building') {
+    const b = data.buildings[sel.index]
+    detailTitle.textContent = indoorLevel !== null ? '建筑 3D 剖切' : '建筑详情'
+    detailSubtitle.textContent = b ? b.name : ''
+  } else if (sel?.kind === 'poi') {
+    const p = data.pois.find((item) => item.id === sel.id)
+    detailTitle.textContent = resolvePoiParentBuildingIndex(data, p) >= 0 ? '室内店面详情' : '地标详情'
+    detailSubtitle.textContent = p ? p.name : ''
+  } else {
+    detailTitle.textContent = ''
+    detailSubtitle.textContent = ''
+  }
+
   detailCard.hidden = !view.selected || selectionKey(view.selected) === dismissedDetail
-  updateSelectionToast(data, view.selected, toast)
+  updateSelectionToast(data, panelSelection, toast)
   const active = layerDefs.filter(([key]) => view.layers[key]).length; layerSummary.textContent = `${active}/${layerDefs.length} 开启`
-  const indoorBuilding = view.selected?.kind === 'building' ? data.buildings[view.selected.index] : undefined
-  indoorBar.update(indoorBuilding, indoorLevel)
+  indoorBar.update(indoorBuilding, indoorLevel, activeRoomId)
 }
+
 /** 选中对象的稳定标识，用来记住「这张卡是用户自己关掉的」。 */
-const selectionKey = (selected: PickedEntity | null): string => !selected ? '' : selected.kind === 'building' ? `building:${selected.index}` : `poi:${selected.id}`
+const selectionKey = (selected: PickedEntity | null): string =>
+  !selected
+    ? ''
+    : selected.kind === 'building'
+      ? `building:${selected.index}`
+      : selected.kind === 'room'
+        ? `room:${selected.buildingIndex}:${selected.level}:${selected.roomId}`
+        : `poi:${selected.id}`
 let dismissedDetail: string | null = null
 
 function select(entity: PickedEntity, focus = true): void {
   if (entity.kind === 'building' && !data.buildings[entity.index]) return
   const poiIndex = entity.kind === 'poi' ? data.pois.findIndex((poi) => poi.id === entity.id) : -1
   if (entity.kind === 'poi' && poiIndex < 0) return
-  const sameBuilding = view.selected?.kind === 'building' && entity.kind === 'building' && view.selected.index === entity.index
+  if (entity.kind === 'room') {
+    const b = data.buildings[entity.buildingIndex]
+    const fl = b?.floors?.find((f) => f.level === entity.level)
+    if (!b || !fl) return
+  }
+
+  const prevBuildingIdx = resolveIndoorBuildingIndex(view.selected)
   view.setSelected(entity)
   dismissedDetail = null
-  if (!sameBuilding) applyIndoorState(entity, null)
-  syncIndoorUrl()
-  campus.setEditorSelection(entity.kind === 'building' ? entity : { kind: 'poi', index: poiIndex })
-  if (focus) entity.kind === 'building' ? campus.focusBuilding(entity.index) : campus.focusPoi(entity.id)
+
+  if (entity.kind === 'room') {
+    indoorLevel = normalizeIndoorLevel(data.buildings[entity.buildingIndex], entity.level)
+    syncIndoorUrl()
+    campus.setEditorSelection({ kind: 'building', index: entity.buildingIndex })
+    campus.setIndoorView(entity.buildingIndex, indoorLevel, entity.roomId, { animate: focus, focus })
+  } else if (entity.kind === 'poi') {
+    const poi = data.pois[poiIndex]
+    const parentIdx = resolvePoiParentBuildingIndex(data, poi)
+    if (parentIdx >= 0 && (data.buildings[parentIdx].floors?.length ?? 0) > 0) {
+      // 命中室内店面 POI（如 KFC / 肯悦咖啡）：直接切开所属楼层 3D 剖切并高亮该店面房间！
+      const parentBuilding = data.buildings[parentIdx]
+      const targetLevel = normalizeIndoorLevel(parentBuilding, resolvePoiIndoorLevel(poi, parentBuilding))
+      indoorLevel = targetLevel
+      syncIndoorUrl()
+      campus.setEditorSelection({ kind: 'poi', index: poiIndex })
+      if (targetLevel !== null) {
+        campus.setIndoorView(parentIdx, targetLevel, poi.id, { animate: focus, focus })
+      } else if (focus) {
+        campus.focusPoi(entity.id, { animate: true })
+      }
+    } else {
+      indoorLevel = null
+      campus.setIndoorView(null, null)
+      syncIndoorUrl()
+      campus.setEditorSelection({ kind: 'poi', index: poiIndex })
+      if (focus) campus.focusPoi(entity.id, { animate: true })
+    }
+  } else {
+    const sameBuilding = prevBuildingIdx === entity.index
+    if (!sameBuilding) {
+      applyIndoorState(entity, null)
+      campus.setIndoorView(null, null)
+    } else if (indoorLevel !== null) {
+      campus.setIndoorView(entity.index, indoorLevel, null, { animate: focus, focus })
+    }
+    syncIndoorUrl()
+    campus.setEditorSelection(entity)
+    if (focus && indoorLevel === null) {
+      campus.focusBuilding(entity.index, { animate: true })
+    }
+  }
+
   // 窄屏默认 peek：选中对象才把抽屉拉到半屏，否则详情根本看不见。
   if (narrowViewport() && (sidebar.dataset.drawer ?? 'peek') === 'peek') setDrawer('half')
   requestRender()
   syncUi()
 }
+campus.onEntityLabelClick = (entity) => select(entity)
 syncUi()
+
+indoorShowcase.addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-showcase-building]')
+  if (!btn) return
+  const bIdx = Number(btn.dataset.showcaseBuilding)
+  const lvl = Number(btn.dataset.showcaseLevel)
+  if (!Number.isInteger(bIdx) || !Number.isInteger(lvl)) return
+  if (resolveIndoorBuildingIndex(view.selected) === bIdx && indoorLevel !== null) {
+    exitIndoorToBuilding()
+  } else {
+    enterBuildingFloor(bIdx, lvl, null)
+  }
+})
 
 filterChips.addEventListener('click', (event) => {
   const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-filter]')
@@ -525,7 +727,12 @@ filterChips.addEventListener('click', (event) => {
   activeFilter = (chip.dataset.filter ?? 'all') as EntityFilter
   syncUi()
 })
-entityList.addEventListener('click', (event) => { const item = (event.target as HTMLElement).closest<HTMLElement>('[data-kind]'); if (!item) return; select(item.dataset.kind === 'building' ? { kind: 'building', index: Number(item.dataset.index) } : { kind: 'poi', id: item.dataset.id ?? '' }) })
+entityList.addEventListener('click', (event) => {
+  const item = (event.target as HTMLElement).closest<HTMLElement>('[data-kind]')
+  if (!item) return
+  select(item.dataset.kind === 'building' ? { kind: 'building', index: Number(item.dataset.index) } : { kind: 'poi', id: item.dataset.id ?? '' })
+})
+
 // 搜索联想浮层（§6.3）：输入即出，↑↓ 选项、Enter 选中、Esc 收起。
 let searchIndex = -1
 const searchItems = (): HTMLButtonElement[] => Array.from(searchResults.querySelectorAll<HTMLButtonElement>('.search-result'))
@@ -536,9 +743,16 @@ function closeSearchResults(): void {
   search.removeAttribute('aria-activedescendant')
 }
 function renderSearchResults(): void {
-  const results = searchEntities(data, search.value).slice(0, 8)
+  const results = searchEntities(data, search.value).slice(0, 10)
   searchIndex = -1
-  searchResults.innerHTML = results.map((item, index) => `<button type="button" role="option" aria-selected="false" id="search-option-${index}" class="search-result" data-kind="${item.kind}" ${item.kind === 'building' ? `data-index="${item.index}"` : `data-id="${escapeHtml(item.id)}"`}><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.subtitle)}</small></button>`).join('')
+  searchResults.innerHTML = results.map((item, index) => {
+    const attrs = item.kind === 'building'
+      ? `data-index="${item.index}"`
+      : item.kind === 'room'
+        ? `data-id="${escapeHtml(item.id)}" data-building-index="${item.buildingIndex}" data-level="${item.level}"`
+        : `data-id="${escapeHtml(item.id)}"`
+    return `<button type="button" role="option" aria-selected="false" id="search-option-${index}" class="search-result" data-kind="${item.kind}" ${attrs}><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.subtitle)}</small></button>`
+  }).join('')
   searchResults.setAttribute('aria-expanded', String(results.length > 0))
   search.setAttribute('aria-controls', 'search-results')
   search.removeAttribute('aria-activedescendant')
@@ -556,29 +770,76 @@ search.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowDown') { event.preventDefault(); highlightSearchResult(1) }
   else if (event.key === 'ArrowUp') { event.preventDefault(); highlightSearchResult(-1) }
   else if (event.key === 'Enter' && searchIndex >= 0) { event.preventDefault(); searchItems()[searchIndex]?.click() }
+  else if (event.key === 'Enter' && searchItems().length > 0) { event.preventDefault(); searchItems()[0]?.click() }
 })
 search.addEventListener('blur', () => { window.setTimeout(closeSearchResults, 120) })
 searchResults.addEventListener('click', (event) => {
   const item = (event.target as HTMLElement).closest<HTMLElement>('[data-kind]')
   if (!item) return
-  select(item.dataset.kind === 'building' ? { kind: 'building', index: Number(item.dataset.index) } : { kind: 'poi', id: item.dataset.id ?? '' })
+  if (item.dataset.kind === 'building') {
+    select({ kind: 'building', index: Number(item.dataset.index) })
+  } else if (item.dataset.kind === 'room') {
+    select({
+      kind: 'room',
+      buildingIndex: Number(item.dataset.buildingIndex),
+      level: Number(item.dataset.level),
+      roomId: item.dataset.id ?? '',
+    })
+  } else {
+    select({ kind: 'poi', id: item.dataset.id ?? '' })
+  }
   closeSearchResults()
   search.blur()
 })
 detailClose.addEventListener('click', () => { dismissedDetail = selectionKey(view.selected); detailCard.hidden = true })
 details.addEventListener('click', (event) => {
-  const enterBtn = (event.target as HTMLElement).closest<HTMLButtonElement>('.detail-enter-indoor')
-  if (!enterBtn || !view.selected || view.selected.kind !== 'building') return
-  const level = Number(enterBtn.dataset.enterLevel)
-  if (!Number.isSafeInteger(level)) return
-  applyIndoorState(view.selected, level)
-  syncIndoorUrl()
-  indoorBar.update(data.buildings[view.selected.index], indoorLevel)
-  requestRender()
+  const target = event.target as HTMLElement
+  const exitBtn = target.closest<HTMLButtonElement>('.detail-exit-indoor')
+  if (exitBtn) {
+    exitIndoorToBuilding()
+    return
+  }
+  const poiIndoorBtn = target.closest<HTMLButtonElement>('.detail-open-poi-indoor')
+  if (poiIndoorBtn) {
+    const bIdx = Number(poiIndoorBtn.dataset.buildingIndex)
+    const lvl = Number(poiIndoorBtn.dataset.enterLevel)
+    const roomId = poiIndoorBtn.dataset.roomId ?? null
+    if (Number.isSafeInteger(bIdx) && Number.isSafeInteger(lvl)) {
+      enterBuildingFloor(bIdx, lvl, roomId)
+    }
+    return
+  }
+  const enterBtn = target.closest<HTMLButtonElement>('[data-enter-level]')
+  if (enterBtn) {
+    const bIdx = resolveIndoorBuildingIndex(view.selected)
+    const level = Number(enterBtn.dataset.enterLevel)
+    if (bIdx !== null && Number.isSafeInteger(level)) {
+      enterBuildingFloor(bIdx, level, null)
+    }
+    return
+  }
+  const navBtn = target.closest<HTMLButtonElement>('.detail-nav-btn')
+  if (navBtn) {
+    const bIdx = Number(navBtn.dataset.buildingIndex)
+    const role = navBtn.dataset.navRole
+    if (!Number.isInteger(bIdx) || !data.buildings[bIdx]) return
+    if (role === 'origin') routeState.origin = bIdx
+    else if (role === 'destination') routeState.destination = bIdx
+    applyRoute(true)
+  }
 })
 layerControls.addEventListener('change', (event) => { const input = (event.target as HTMLInputElement).closest<HTMLInputElement>('[data-layer]'); if (!input) return; const key = input.dataset.layer as LayerKey; view.setLayer(key, input.checked); campus.setDisplayOptions(view.layers); requestRender(); syncUi() })
-$<HTMLButtonElement>('#reset-camera').addEventListener('click', () => { campus.setOverviewCamera(); requestRender() })
-$<HTMLButtonElement>('#fit-camera').addEventListener('click', () => { campus.setOverviewCamera(); requestRender() })
+$<HTMLButtonElement>('#reset-camera').addEventListener('click', () => {
+  if (indoorLevel !== null) {
+    indoorLevel = null
+    campus.setIndoorView(null, null)
+    syncIndoorUrl()
+    syncUi()
+  }
+  campus.setOverviewCamera({ animate: true })
+  requestRender()
+})
+$<HTMLButtonElement>('#fit-camera').addEventListener('click', () => { campus.setOverviewCamera({ animate: true }); requestRender() })
 campus.renderer.domElement.addEventListener('click', (event) => {
   const entity = pickEntity(event, campus.renderer.domElement, campus.camera, campus.clickableObjects)
   if (!entity) return
@@ -589,7 +850,7 @@ campus.renderer.domElement.addEventListener('click', (event) => {
     if (mode === 'origin') routeState.origin = building
     else routeState.destination = building
     navUi.setPickMode(null)
-    applyRoute()
+    applyRoute(true)
     return
   }
   select(entity)
@@ -613,8 +874,6 @@ if (initialQuery && !deepLink?.q) {
   search.value = initialQuery
   search.dispatchEvent(new Event('input'))
 }
-// M4-A 解析结果优先：?q= 与 ?building&level= 由同一个函数产出，互不覆盖。
-// parseDeepLink 给出 q 时（含与 building/level 组合），用它覆盖上面的遗留读法。
 if (deepLink?.q) {
   search.value = deepLink.q
   search.dispatchEvent(new Event('input'))

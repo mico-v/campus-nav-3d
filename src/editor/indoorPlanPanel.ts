@@ -21,6 +21,8 @@ function nextConnectorId(data: CampusData, buildingId: string): string {
   return `${buildingId}-connector-${Date.now()}`
 }
 import type { CampusFloor, Point } from '../../packages/campus-schema/src/index.ts'
+import { buildingPolygon } from '../scene/displayRules.ts'
+import { principalBearingRad, synthesizePlaceholderRoomPolygons } from '../scene/indoorModel.ts'
 import { floorPlan, isValidRing, ringCenter, ringToPath, type PlanGeometry } from './planView.ts'
 import { addConnector, deleteConnector, listConnectors, updateConnector } from './connectorOps.ts'
 import { FLOOR_CONNECTOR_KINDS, type FloorConnector, type FloorConnectorKind } from '../data/pack-schema.ts'
@@ -140,6 +142,7 @@ export class IndoorPlanPanel {
            <button class="tool mode" data-plan-mode="draw" id="plan-mode-draw">新描房间</button>
            <button class="tool mode" data-plan-mode="vertex" id="plan-mode-vertex">拖点</button>
            <button class="tool" id="plan-add-room">新增房间</button>
+           <button class="tool" id="plan-auto-layout" title="将本层尚未手绘轮廓的占位房间沿建筑主轴自动排布进楼板">自动排布</button>
            <button class="tool danger" id="plan-remove-room">删除房间</button>
            <button class="tool" id="plan-finish-draft" hidden>完成描点</button>
          </div>
@@ -160,6 +163,7 @@ export class IndoorPlanPanel {
       button.addEventListener('click', () => this.setMode(button.dataset.planMode as PlanMode))
     })
     this.root?.querySelector<HTMLButtonElement>('#plan-add-room')?.addEventListener('click', () => this.handleAddRoom())
+    this.root?.querySelector<HTMLButtonElement>('#plan-auto-layout')?.addEventListener('click', () => this.handleAutoLayoutPlaceholders())
     this.root?.querySelector<HTMLButtonElement>('#plan-remove-room')?.addEventListener('click', () => this.handleRemoveRoom())
     this.root?.querySelector<HTMLButtonElement>('#plan-finish-draft')?.addEventListener('click', () => this.commitDraft())
 
@@ -276,6 +280,39 @@ export class IndoorPlanPanel {
     })
     this.state.selectedRoomId = null
     this.onSelect?.(null)
+    this.render()
+  }
+
+  private handleAutoLayoutPlaceholders(): void {
+    const building = this.currentBuilding()
+    const floor = this.currentFloor()
+    if (!building || !floor) {
+      this.toast('先选一栋有楼层的建筑')
+      return
+    }
+    const placeholders = (floor.rooms ?? []).filter((room) => !isValidRing(room.polygon))
+    if (!placeholders.length) {
+      this.toast('本层所有房间均已有轮廓')
+      return
+    }
+    const plate = Array.isArray(floor.footprint) && floor.footprint.length >= 3
+      ? (floor.footprint as Array<[number, number]>)
+      : buildingPolygon({
+          footprint: building.footprint as [number, number][] | undefined,
+          position: (building.position ?? [0, 0]) as [number, number],
+          size: (building.size ?? [20, 20]) as [number, number],
+        })
+    const angle = principalBearingRad(plate)
+    const generated = synthesizePlaceholderRoomPolygons(plate, placeholders.length, angle)
+    this.update(`自动排布 ${placeholders.length} 间占位房间`, (data) => {
+      placeholders.forEach((room, idx) => {
+        const poly = generated[idx]
+        if (!poly) return
+        const rounded = poly.map(([x, z]) => [Math.round(x * 100) / 100, Math.round(z * 100) / 100] as [number, number])
+        promotePlaceholder(data, { buildingId: building.id, floorLevel: floor.level, roomId: room.id }, rounded)
+      })
+    })
+    this.toast(`已自动排布 ${placeholders.length} 间占位房间，可切到「拖点」微调`)
     this.render()
   }
 

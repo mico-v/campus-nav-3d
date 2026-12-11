@@ -333,7 +333,10 @@ export function mountNavigationUi(host: HTMLElement, handlers: NavigationUiHandl
   }
 }
 
-/** 地图点选的建筑 → 导航可用的建筑索引；POI / 道路不是合法起终点。 */
+/** 地图点选的建筑（或室内房间所属建筑） → 导航可用的建筑索引；POI / 道路不是合法起终点。 */
 export function navigationPickEntity(entity: PickedEntity | null): number | null {
-  return entity?.kind === 'building' ? entity.index : null
+  if (!entity) return null
+  if (entity.kind === 'building') return entity.index
+  if (entity.kind === 'room') return entity.buildingIndex
+  return null
 }

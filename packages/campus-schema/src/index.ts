@@ -108,16 +108,27 @@ export interface CampusLevel {
   verticals?: CampusVertical[]
 }
 
-/** M2 室内店面房间；可选字段，老 pack / 老 levels 不受影响。 */
+export type CampusRoomKind =
+  | 'classroom'
+  | 'lab'
+  | 'study'
+  | 'office'
+  | 'dining'
+  | 'shop'
+  | 'service'
+  | 'restroom'
+  | 'other'
+
+/** M2 室内房间；可选字段，老 pack / 老 levels 不受影响。 */
 export interface CampusRoom {
   id: string
   name: string
   aliases?: string[]
-  /** 平面多边形缺省时不画轮廓，只在列表里出现。 */
+  /** 平面多边形缺省时不画独立轮廓，可由布局合成或在列表展示。 */
   polygon?: Point[]
-  kind?: 'dining' | 'shop' | 'office' | 'service' | 'other'
+  kind?: CampusRoomKind
   /**
-   * 可选的跨层引用：店面挂在某层，但服务/入口落在另一层时填目标 level。
+   * 可选的跨层引用：房间挂在某层，但服务/入口落在另一层时填目标 level。
    * 校验时会检查它是否指向本楼真实存在的楼层；样板数据不用填。
    */
   level?: number
@@ -129,6 +140,7 @@ export interface CampusFloor {
   footprint?: Point[]
   height?: number
   rooms?: CampusRoom[]
+  portals?: CampusPortal[]
 }
 
 export interface CampusBuilding {
@@ -540,7 +552,17 @@ function checkLevels(collector: Collector, levels: unknown, buildingPath: string
   }
 }
 
-const ROOM_KINDS = new Set(['dining', 'shop', 'office', 'service', 'other'])
+const ROOM_KINDS = new Set([
+  'classroom',
+  'lab',
+  'study',
+  'office',
+  'dining',
+  'shop',
+  'service',
+  'restroom',
+  'other',
+])
 
 /**
  * M2 房间：老 pack 不带 `rooms` 时零影响。
@@ -580,7 +602,7 @@ function checkRooms(
     }
     if (room.polygon !== undefined) collector.polygon(room.polygon, `${roomPath}.polygon`)
     if (room.kind !== undefined && (typeof room.kind !== 'string' || !ROOM_KINDS.has(room.kind))) {
-      collector.add(`${roomPath}.kind`, 'room.kind', '房间 kind 只能是 dining / shop / office / service / other')
+      collector.add(`${roomPath}.kind`, 'room.kind', `房间 kind 只能是 ${[...ROOM_KINDS].join(' / ')}`)
     }
     if (room.level !== undefined) {
       const target = Number(room.level)

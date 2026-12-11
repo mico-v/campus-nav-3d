@@ -1,13 +1,49 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import type { CampusData } from '../data/campusData'
+import type { Building, CampusData } from '../data/campusData'
 import { selectionKey, type Selection } from '../editor/types'
-import { COLORS } from './theme'
-import { buildGround, buildZones, buildWaters, buildFields, buildTrees, buildRoads, buildRoadJunctions, buildBuilding, buildPois, buildingColor, type BuiltLabel } from './builders'
-import { deriveCampusBounds, poiDisplayLevel, resolvedPoi, type RoadDisplayOptions } from './displayRules'
-import { areaPolygon, buildingPolygon, visiblePois, waterPolygon } from './displayRules'
+import type { PickedEntity } from '../interaction'
+import { COLORS, LAYER, SCENE_PALETTE, type SceneThemeMode } from './theme'
+import {
+  buildGround,
+  buildZones,
+  buildWaters,
+  buildFields,
+  buildTrees,
+  buildRoads,
+  buildRoadJunctions,
+  buildBuilding,
+  buildPois,
+  buildingColor,
+  type BuiltLabel,
+} from './builders'
+import {
+  areaPolygon,
+  buildingPolygon,
+  deriveCampusBounds,
+  poiDisplayLevel,
+  resolvedPoi,
+  visiblePois,
+  waterPolygon,
+  type RoadDisplayOptions,
+} from './displayRules'
 import { buildRoadOutline } from './geo'
-import { RenderMetricsMonitor, evaluateRenderBudget, type RenderBudget, type RenderBudgetResult, type RenderMetrics } from '../performance/metrics'
+import {
+  buildIndoorCutaway,
+  polygonCentroid2D,
+  polygonSpanMeters,
+  principalBearingRad,
+  resolveIndoorFloorPlan,
+  type BuiltIndoorCutaway,
+  type IndoorLabelSpec,
+} from './indoorModel'
+import {
+  RenderMetricsMonitor,
+  evaluateRenderBudget,
+  type RenderBudget,
+  type RenderBudgetResult,
+  type RenderMetrics,
+} from '../performance/metrics'
 
 /**
  * 手机端手势映射：单指平移、双指旋转+缩放。桌面端 mouseButtons 保持默认。
@@ -29,12 +65,71 @@ export interface SceneDisplayOptions extends RoadDisplayOptions {
   showEditorAids?: boolean
 }
 
+export interface CameraMotionOptions {
+  animate?: boolean
+  durationMs?: number
+}
+
+export interface IndoorViewOptions extends CameraMotionOptions {
+  focus?: boolean
+}
+
+export interface CameraOrientation {
+  bearingDeg: number
+  pitchDeg: number
+  isTopDown: boolean
+  distance: number
+}
+
+interface BuildingLabelEntry {
+  buildingIndex: number
+  buildingId: string
+  name: string
+  tier: 1 | 2 | 3
+  hasIndoor: boolean
+  worldPosition: [number, number, number]
+  widthEstimate: number
+  element: HTMLElement
+}
+
+interface IndoorLabelEntry {
+  spec: IndoorLabelSpec
+  widthEstimate: number
+  element: HTMLElement
+}
+
+interface CameraTween {
+  startMs: number
+  durationMs: number
+  fromPos: THREE.Vector3
+  toPos: THREE.Vector3
+  fromTarget: THREE.Vector3
+  toTarget: THREE.Vector3
+  fromUp: THREE.Vector3
+  toUp: THREE.Vector3
+}
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now()
+}
+
+function canAnimateInEnv(): boolean {
+  return typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+}
+
 export class CampusScene {
   readonly scene = new THREE.Scene()
   readonly camera: THREE.PerspectiveCamera
   readonly controls: OrbitControls
   readonly renderer: THREE.WebGLRenderer
   readonly campusGroup = new THREE.Group()
+  readonly indoorGroup = new THREE.Group()
   clickableObjects: THREE.Object3D[] = []
   labels: BuiltLabel[] = []
 
@@ -42,6 +137,11 @@ export class CampusScene {
   private readonly labelLayer: HTMLDivElement
   private data!: CampusData
   private selectedIndex = 0
+  private theme: SceneThemeMode = 'light'
+  private hemiLight!: THREE.HemisphereLight
+  private keyLight!: THREE.DirectionalLight
+  private fillLight!: THREE.DirectionalLight
+
   private readonly tempVector = new THREE.Vector3()
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
@@ -51,6 +151,19 @@ export class CampusScene {
   private readonly buildingObjects = new Map<number, THREE.Group>()
   private readonly roadObjects = new Map<number, THREE.Group[]>()
   private readonly poiObjects = new Map<string, THREE.Group>()
+  private baseClickableObjects: THREE.Object3D[] = []
+  private buildingLabels: BuildingLabelEntry[] = []
+  private indoorLabels: IndoorLabelEntry[] = []
+  private indoorCutaway: BuiltIndoorCutaway | null = null
+  private indoorState: { buildingIndex: number; level: number; pickedRoomId: string | null } | null = null
+  private flattenCurrent = 1
+  private flattenTarget = 1
+  private flattenFrom = 1
+  private flattenStartMs = 0
+  private readonly flattenDurationMs = 420
+  private cameraTween: CameraTween | null = null
+  private saved3DOffset: THREE.Vector3 | null = null
+
   private editorPreviewBase: { key: string; building?: [number, number]; road?: Map<THREE.Group, [number, number]>; poi?: [number, number] } | null = null
   private editorSelection: Selection = null
   private editorEditMode = false
@@ -58,15 +171,16 @@ export class CampusScene {
   private pointerDownScreen: [number, number] | null = null
   onGroundEdit: ((point: [number, number], phase: 'start' | 'move' | 'end', selection: Selection) => void) | null = null
   onSelectionChange: ((selection: Selection) => void) | null = null
+  onEntityLabelClick: ((entity: PickedEntity) => void) | null = null
+  onFrameRequest: (() => void) | null = null
+
   private roadDisplayOptions: RoadDisplayOptions = {}
   private displayOptions: SceneDisplayOptions = {}
   private campusSize = 1
   private readonly metrics = new RenderMetricsMonitor()
+
   constructor(host: HTMLDivElement, labelLayer: HTMLDivElement) {
     this.host = host
-    // The editor historically passed the same element for both arguments.
-    // Keep the renderer DOM node safe from label refreshes in that case by
-    // creating a sibling overlay instead of clearing the canvas container.
     if (labelLayer === host) {
       const overlay = document.createElement('div')
       overlay.className = 'scene-label-layer'
@@ -75,46 +189,132 @@ export class CampusScene {
     } else {
       this.labelLayer = labelLayer
     }
-    // The campus coordinates span several thousand world units. Logarithmic
-    // depth keeps distant building faces stable while OrbitControls moves the
-    // camera, especially where a footprint meets the ground plane.
+
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, logarithmicDepthBuffer: true })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     this.renderer.shadowMap.enabled = false
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.08
+    this.renderer.toneMappingExposure = 1.06
     host.appendChild(this.renderer.domElement)
 
-    this.scene.background = new THREE.Color(COLORS.background)
-    this.camera = new THREE.PerspectiveCamera(45, 1, 10, 5000)
+    this.scene.background = new THREE.Color(SCENE_PALETTE[this.theme].background)
+    this.camera = new THREE.PerspectiveCamera(45, 1, 2, 6000)
     this.controls = new OrbitControls(this.camera, this.renderer.domElement)
     configureTouchGestures(this.controls)
     this.controls.enableDamping = true
-    this.controls.dampingFactor = 0.06
-    this.controls.maxPolarAngle = Math.PI / 2.08
-    this.controls.minDistance = 35
+    this.controls.dampingFactor = 0.08
+    // 关键体验修复：screenSpacePanning = false 让拖拽永远沿着水平地面滑动，
+    // 不会因为俯仰角而把焦点拖到地下或高空；zoomToCursor 让滚轮缩放直奔鼠标指向处。
+    this.controls.screenSpacePanning = false
+    if ('zoomToCursor' in this.controls) {
+      this.controls.zoomToCursor = true
+    }
+    this.controls.rotateSpeed = 0.85
+    this.controls.zoomSpeed = 1.16
+    this.controls.panSpeed = 1.05
+    this.controls.maxPolarAngle = Math.PI / 2.06
+    this.controls.minDistance = 8
     this.controls.maxDistance = 4200
+    this.controls.addEventListener('change', () => {
+      if (this.controls.target.y < 0) {
+        this.controls.target.y = 0
+      }
+    })
 
     this.addLights()
     this.scene.add(this.campusGroup)
+    this.scene.add(this.indoorGroup)
     this.scene.add(this.highlightGroup)
     this.scene.add(this.editorAidGroup)
-    this.renderer.domElement.addEventListener('pointerdown', (event) => this.handlePointerDown(event))
+    this.renderer.domElement.addEventListener('pointerdown', (event) => {
+      this.cancelCameraTween()
+      this.handlePointerDown(event)
+    })
+    this.renderer.domElement.addEventListener('wheel', () => {
+      this.cancelCameraTween()
+    }, { passive: true })
     this.renderer.domElement.addEventListener('pointermove', (event) => this.handlePointerMove(event))
     this.renderer.domElement.addEventListener('pointerup', (event) => this.handlePointerUp(event))
   }
 
   private addLights(): void {
-    const hemi = new THREE.HemisphereLight('#ffffff', '#bdc8c4', 1.65)
-    this.scene.add(hemi)
-    const key = new THREE.DirectionalLight('#fff8eb', 1.5)
-    key.position.set(-280, 420, 180)
-    key.castShadow = false
-    this.scene.add(key)
-    const fill = new THREE.DirectionalLight('#dcecf7', 0.45)
-    fill.position.set(260, 180, -240)
-    this.scene.add(fill)
+    const pal = SCENE_PALETTE[this.theme]
+    this.hemiLight = new THREE.HemisphereLight(pal.hemiSky, pal.hemiGround, pal.hemiIntensity)
+    this.scene.add(this.hemiLight)
+    this.keyLight = new THREE.DirectionalLight(pal.keyLight, pal.keyIntensity)
+    this.keyLight.position.set(-280, 420, 180)
+    this.keyLight.castShadow = false
+    this.scene.add(this.keyLight)
+    this.fillLight = new THREE.DirectionalLight(pal.fillLight, pal.fillIntensity)
+    this.fillLight.position.set(260, 180, -240)
+    this.scene.add(this.fillLight)
+  }
+
+  getTheme(): SceneThemeMode {
+    return this.theme
+  }
+
+  setTheme(theme: SceneThemeMode): void {
+    const pal = SCENE_PALETTE[theme]
+    const changed = this.theme !== theme
+    this.theme = theme
+    this.scene.background = new THREE.Color(pal.background)
+    this.hemiLight.color.set(pal.hemiSky)
+    this.hemiLight.groundColor.set(pal.hemiGround)
+    this.hemiLight.intensity = pal.hemiIntensity
+    this.keyLight.color.set(pal.keyLight)
+    this.keyLight.intensity = pal.keyIntensity
+    this.fillLight.color.set(pal.fillLight)
+    this.fillLight.intensity = pal.fillIntensity
+    this.renderer.toneMappingExposure = theme === 'dark' ? 1.14 : 1.06
+    if (changed && this.data) {
+      this.rebuild()
+    }
+  }
+
+  private cancelCameraTween(): void {
+    this.cameraTween = null
+  }
+
+  flyTo(
+    targetPos: THREE.Vector3,
+    targetLookAt: THREE.Vector3,
+    options?: { durationMs?: number; up?: THREE.Vector3; animate?: boolean },
+  ): void {
+    const desiredUp = options?.up ? options.up.clone().normalize() : new THREE.Vector3(0, 1, 0)
+    const shouldAnimate = (options?.animate ?? (this.onFrameRequest !== null)) && canAnimateInEnv()
+    const durationMs = Math.max(120, options?.durationMs ?? 760)
+    if (!shouldAnimate) {
+      this.cameraTween = null
+      this.camera.up.copy(desiredUp)
+      this.controls.target.copy(targetLookAt)
+      this.camera.position.copy(targetPos)
+      this.camera.lookAt(targetLookAt)
+      this.camera.updateProjectionMatrix()
+      this.controls.update()
+      return
+    }
+    const distMoved = this.camera.position.distanceTo(targetPos) + this.controls.target.distanceTo(targetLookAt)
+    if (distMoved < 0.25) {
+      this.cameraTween = null
+      this.camera.up.copy(desiredUp)
+      this.controls.target.copy(targetLookAt)
+      this.camera.position.copy(targetPos)
+      this.controls.update()
+      return
+    }
+    this.cameraTween = {
+      startMs: nowMs(),
+      durationMs,
+      fromPos: this.camera.position.clone(),
+      toPos: targetPos.clone(),
+      fromTarget: this.controls.target.clone(),
+      toTarget: targetLookAt.clone(),
+      fromUp: this.camera.up.clone(),
+      toUp: desiredUp,
+    }
+    this.onFrameRequest?.()
   }
 
   setData(data: CampusData): void {
@@ -161,6 +361,7 @@ export class CampusScene {
   /** Selection is transient UI state; update only materials/highlights so a
    * click does not recreate every road and building geometry. */
   private updateBuildingSelection(): void {
+    const pal = SCENE_PALETTE[this.theme]
     this.buildingObjects.forEach((group, index) => {
       const selected = this.editorSelection?.kind === 'building' && this.editorSelection.index === index
       const building = this.data.buildings[index]
@@ -173,15 +374,217 @@ export class CampusScene {
         for (const item of materials) {
           if (!(item instanceof THREE.MeshStandardMaterial)) continue
           if (role === 'building-body') {
-            item.color.set(buildingColor(building, selected))
-            item.emissive.set(selected ? COLORS.selected : '#000000')
-            item.emissiveIntensity = selected ? 0.18 : 0
+            item.color.set(buildingColor(building, selected, this.theme))
+            item.emissive.set(selected ? pal.selected : '#000000')
+            item.emissiveIntensity = selected ? 0.2 : 0
           } else if (role === 'building-roof') {
-            item.color.set(selected ? COLORS.roofSelected : COLORS.roof)
+            item.color.set(selected ? pal.roofSelected : pal.roof)
           }
         }
       })
     })
+    for (const entry of this.buildingLabels) {
+      if (entry.element.classList) {
+        entry.element.classList.toggle('is-selected', entry.buildingIndex === this.selectedIndex)
+      }
+    }
+  }
+
+  /**
+   * 进入 / 切换 / 退出 3D 室内剖切模式（同场景屋顶移除 + 周边建筑压平 + 3D 房间体块与交通核）。
+   */
+  setIndoorView(
+    buildingIndex: number | null,
+    level: number | null,
+    pickedRoomId: string | null = null,
+    options?: IndoorViewOptions,
+  ): boolean {
+    if (!this.data) return false
+    if (buildingIndex === null || level === null) {
+      const hadIndoor = this.indoorState !== null
+      this.indoorState = null
+      this.disposeIndoorCutaway()
+      this.syncClickableObjects()
+      this.buildingObjects.forEach((group) => {
+        group.visible = true
+      })
+      if (hadIndoor) {
+        this.startFlattenTransition(1)
+      } else {
+        this.applyFlattenFactor(1)
+      }
+      return false
+    }
+
+    const plan = resolveIndoorFloorPlan(this.data, buildingIndex, level, pickedRoomId)
+    if (!plan) {
+      return this.setIndoorView(null, null)
+    }
+
+    const prev = this.indoorState
+    const sameFloor = prev?.buildingIndex === buildingIndex && prev?.level === level
+    this.indoorState = { buildingIndex, level, pickedRoomId }
+
+    this.disposeIndoorCutaway()
+    const cutaway = buildIndoorCutaway(plan, this.theme)
+    this.indoorCutaway = cutaway
+    this.indoorGroup.add(cutaway.group)
+    this.mountIndoorDomLabels(cutaway)
+    this.syncClickableObjects()
+
+    this.buildingObjects.forEach((group, idx) => {
+      group.visible = idx !== buildingIndex
+    })
+    this.startFlattenTransition(0.22)
+
+    if (options?.focus !== false) {
+      const animate = options?.animate ?? (this.onFrameRequest !== null)
+      const pickedRoom = pickedRoomId ? plan.rooms.find((r) => r.id === pickedRoomId) : undefined
+      if (pickedRoom) {
+        this.frameIndoorTarget(
+          pickedRoom.center,
+          plan.elevationY + 0.75,
+          Math.max(24, Math.min(72, pickedRoom.spanMeters * 1.95)),
+          plan.principalAngleRad,
+          { animate, durationMs: sameFloor ? 540 : 780 },
+        )
+      } else {
+        const center = polygonCentroid2D(plan.plate)
+        const span = polygonSpanMeters(plan.plate)
+        this.frameIndoorTarget(
+          center,
+          plan.elevationY + 0.5,
+          Math.min(180, Math.max(40, span * 1.08)),
+          plan.principalAngleRad,
+          { animate, durationMs: sameFloor ? 520 : 800 },
+        )
+      }
+    }
+
+    this.onFrameRequest?.()
+    return true
+  }
+
+  getIndoorState(): { buildingIndex: number; level: number; pickedRoomId: string | null } | null {
+    return this.indoorState ? { ...this.indoorState } : null
+  }
+
+  private frameIndoorTarget(
+    center2D: [number, number],
+    elevationY: number,
+    distance: number,
+    principalAngleRad: number,
+    options: CameraMotionOptions,
+  ): void {
+    const target = new THREE.Vector3(center2D[0], Math.max(0, elevationY), center2D[1])
+    const currentOffset = this.camera.position.clone().sub(this.controls.target)
+    const currentAzimuth = Math.atan2(currentOffset.z, currentOffset.x)
+    // 选与建筑长边垂直的两个法向里更接近当前相机方位角的一侧，避免 180° 猛甩头
+    const candA = principalAngleRad + Math.PI / 2
+    const candB = principalAngleRad - Math.PI / 2
+    const angleDiff = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
+    const azimuth = angleDiff(candA, currentAzimuth) <= angleDiff(candB, currentAzimuth) ? candA : candB
+    const pitchRad = (46 * Math.PI) / 180
+    const horiz = Math.cos(pitchRad) * distance
+    const vert = Math.sin(pitchRad) * distance
+
+    this.controls.minDistance = 8
+    this.controls.maxDistance = Math.max(this.controls.maxDistance, 2000)
+    this.controls.maxPolarAngle = Math.PI / 2.06
+
+    const pos = new THREE.Vector3(
+      target.x + Math.cos(azimuth) * horiz,
+      target.y + vert,
+      target.z + Math.sin(azimuth) * horiz,
+    )
+    this.flyTo(pos, target, { animate: options.animate, durationMs: options.durationMs })
+  }
+
+  private startFlattenTransition(target: number): void {
+    if (!canAnimateInEnv() || this.onFrameRequest === null) {
+      this.flattenTarget = target
+      this.applyFlattenFactor(target)
+      return
+    }
+    if (Math.abs(this.flattenTarget - target) < 1e-3 && Math.abs(this.flattenCurrent - target) < 1e-3) {
+      this.applyFlattenFactor(target)
+      return
+    }
+    this.flattenFrom = this.flattenCurrent
+    this.flattenTarget = target
+    this.flattenStartMs = nowMs()
+    this.onFrameRequest?.()
+  }
+
+  private applyFlattenFactor(factor: number): void {
+    this.flattenCurrent = factor
+    const activeIndoorIdx = this.indoorState?.buildingIndex ?? -1
+    this.buildingObjects.forEach((group, idx) => {
+      if (idx === activeIndoorIdx) {
+        group.visible = false
+        group.scale.y = 1
+        group.position.y = 0
+        return
+      }
+      group.visible = true
+      group.scale.y = factor
+      group.position.y = LAYER.building * (1 - factor)
+    })
+  }
+
+  private disposeIndoorCutaway(): void {
+    for (const entry of this.indoorLabels) {
+      if (typeof entry.element.remove === 'function') entry.element.remove()
+      else if (entry.element.parentNode) entry.element.parentNode.removeChild(entry.element)
+    }
+    this.indoorLabels = []
+    this.indoorCutaway = null
+    while (this.indoorGroup.children.length > 0) {
+      const child = this.indoorGroup.children[0]
+      this.indoorGroup.remove(child)
+      child.traverse((node) => {
+        if (node instanceof THREE.Mesh || node instanceof THREE.Line) {
+          node.geometry.dispose()
+          const mat = node.material
+          if (Array.isArray(mat)) mat.forEach((m) => m.dispose())
+          else mat.dispose()
+        }
+      })
+    }
+  }
+
+  private mountIndoorDomLabels(cutaway: BuiltIndoorCutaway): void {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return
+    for (const spec of cutaway.labels) {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = `map-label indoor-label indoor-${spec.kind}${spec.picked ? ' is-picked' : ''}`
+      if (spec.roomKind && btn.dataset) btn.dataset.roomKind = spec.roomKind
+      btn.textContent = spec.badge && spec.picked ? `${spec.text} · ${spec.badge}` : spec.text
+      if (spec.kind === 'room' && typeof btn.addEventListener === 'function') {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation?.()
+          this.onEntityLabelClick?.({
+            kind: 'room',
+            buildingIndex: cutaway.plan.buildingIndex,
+            level: cutaway.plan.level,
+            roomId: spec.id,
+          })
+        })
+      }
+      this.labelLayer.appendChild(btn)
+      this.indoorLabels.push({
+        spec,
+        widthEstimate: Math.max(48, btn.textContent.length * 12 + 18),
+        element: btn,
+      })
+    }
+  }
+
+  private syncClickableObjects(): void {
+    const roomMeshes = this.indoorCutaway?.roomMeshes ?? []
+    this.clickableObjects.length = 0
+    this.clickableObjects.push(...roomMeshes, ...this.baseClickableObjects)
   }
 
   setEditorEditMode(enabled: boolean): void {
@@ -231,9 +634,6 @@ export class CampusScene {
       const label = poi ? this.labels.find((item) => item.marker.id === poi.id) : undefined
       if (label) label.marker.position = [poi.position[0] + dx, poi.position[1], poi.position[2] + dz]
     } else if (selection.kind === 'road-node') {
-      // A topology node moves only the incident portions of several source
-      // roads. Moving the whole road group would show a false preview, so
-      // rebuild the small road network while the node is being dragged.
       this.editorPreviewBase = null
       this.rebuild()
       return
@@ -254,27 +654,94 @@ export class CampusScene {
     else {
       const point = this.selectionGroundPoint(selection)
       if (!point) return
-      const dist = Math.max(55, this.campusSize * 0.18)
-      this.controls.target.set(point.x, 0, point.z)
-      this.camera.position.set(point.x - dist * 0.7, dist * 0.8, point.z + dist)
-      this.controls.update()
+      const dist = Math.max(45, this.campusSize * 0.16)
+      this.controls.minDistance = 8
+      this.flyTo(
+        new THREE.Vector3(point.x - dist * 0.7, dist * 0.8, point.z + dist),
+        new THREE.Vector3(point.x, 0, point.z),
+      )
     }
   }
 
-  setTopDown(enabled: boolean): void {
+  setTopDown(enabled: boolean, options?: CameraMotionOptions): void {
     if (!this.data) return
     const target = this.controls.target.clone()
+    const currentDist = Math.max(36, this.camera.position.distanceTo(target))
     if (enabled) {
-      const distance = Math.max(120, this.campusSize * 0.8)
-      this.camera.position.set(target.x, distance, target.z)
-      this.camera.up.set(0, 0, -1)
-      this.controls.maxPolarAngle = 0.01
+      this.saved3DOffset = this.camera.position.clone().sub(target)
+      const distance = Math.min(Math.max(70, currentDist * 1.05), Math.max(240, this.campusSize * 0.85))
+      this.controls.maxPolarAngle = Math.PI / 2.06
+      this.flyTo(
+        new THREE.Vector3(target.x, target.y + distance, target.z + 0.01),
+        target,
+        { up: new THREE.Vector3(0, 1, 0), animate: options?.animate, durationMs: options?.durationMs ?? 560 },
+      )
     } else {
-      this.camera.position.set(target.x - this.campusSize * 0.45, this.campusSize * 0.42, target.z + this.campusSize * 0.5)
-      this.camera.up.set(0, 1, 0)
-      this.controls.maxPolarAngle = Math.PI / 2.08
+      this.controls.maxPolarAngle = Math.PI / 2.06
+      const restoredOffset = this.saved3DOffset && Math.hypot(this.saved3DOffset.x, this.saved3DOffset.z) > 10
+        ? this.saved3DOffset.clone().setLength(currentDist)
+        : new THREE.Vector3(-currentDist * 0.56, currentDist * 0.54, currentDist * 0.62)
+      this.flyTo(
+        target.clone().add(restoredOffset),
+        target,
+        { up: new THREE.Vector3(0, 1, 0), animate: options?.animate, durationMs: options?.durationMs ?? 560 },
+      )
     }
+  }
+
+  /** 借鉴 studev `square()`：俯视正北 2D 平面图 ↔ 42° 建筑轴测 3D 视角一键平滑切换。 */
+  toggleTopDownOr3D(options?: CameraMotionOptions): boolean {
+    const { isTopDown } = this.getCameraOrientation()
+    const nextTopDown = !isTopDown
+    this.setTopDown(nextTopDown, { animate: options?.animate ?? true, durationMs: options?.durationMs ?? 580 })
+    return nextTopDown
+  }
+
+  /** 供右上角 3D 姿态罗盘球读取实时方位角与俯仰角。 */
+  getCameraOrientation(): CameraOrientation {
+    const offset = this.camera.position.clone().sub(this.controls.target)
+    const distance = Math.max(1e-3, offset.length())
+    const horiz = Math.hypot(offset.x, offset.z)
+    // bearingDeg: 北偏角度（相机朝北看时为 0°）
+    const bearingRad = horiz > 0.05 ? Math.atan2(offset.x, offset.z) : 0
+    const bearingDeg = (bearingRad * 180) / Math.PI
+    // pitchDeg: 0° = 垂直正俯视 (2D)，90° = 水平平视
+    const polarRad = Math.atan2(horiz, Math.max(1e-4, offset.y))
+    const pitchDeg = (polarRad * 180) / Math.PI
+    return {
+      bearingDeg,
+      pitchDeg,
+      isTopDown: pitchDeg < 11,
+      distance,
+    }
+  }
+
+  /** 借鉴 studev `steer()`：拖拽姿态罗盘球实时旋转与俯仰相机。 */
+  steerCamera(deltaAzimuthRad: number, deltaPolarRad: number): void {
+    this.cancelCameraTween()
+    const offset = this.camera.position.clone().sub(this.controls.target)
+    const spherical = new THREE.Spherical().setFromVector3(offset)
+    spherical.theta -= deltaAzimuthRad
+    spherical.phi = Math.min(this.controls.maxPolarAngle, Math.max(0.02, spherical.phi + deltaPolarRad))
+    offset.setFromSpherical(spherical)
+    this.camera.up.set(0, 1, 0)
+    this.camera.position.copy(this.controls.target).add(offset)
+    this.camera.lookAt(this.controls.target)
     this.controls.update()
+    this.onFrameRequest?.()
+  }
+
+  /** 平滑倍率缩放（factor < 1 放大，factor > 1 缩小），最低可深入到 8 米室内尺度。 */
+  zoomByFactor(factor: number, options?: CameraMotionOptions): void {
+    const target = this.controls.target.clone()
+    const offset = this.camera.position.clone().sub(target)
+    const curDist = Math.max(0.1, offset.length())
+    const nextDist = Math.min(this.controls.maxDistance, Math.max(this.controls.minDistance, curDist * factor))
+    offset.setLength(nextDist)
+    this.flyTo(target.clone().add(offset), target, {
+      animate: options?.animate ?? true,
+      durationMs: options?.durationMs ?? 300,
+    })
   }
 
   setDataAndSelection(data: CampusData, index: number): void {
@@ -296,31 +763,34 @@ export class CampusScene {
     this.disposeGroup()
     this.clearEditorAids()
     this.labelLayer.innerHTML = ''
+    this.baseClickableObjects = []
     this.clickableObjects.length = 0
     this.labels.length = 0
+    this.buildingLabels = []
     this.buildingObjects.clear()
     this.roadObjects.clear()
     this.poiObjects.clear()
     this.editorPreviewBase = null
     this.highlightGroup.position.set(0, 0, 0)
+
     const rawBounds = deriveCampusBounds(this.data, this.roadDisplayOptions)
     const bounds = { ...rawBounds, width: rawBounds.width + 280, depth: rawBounds.depth + 280 }
     this.campusSize = Math.max(rawBounds.width, rawBounds.depth)
     if (this.displayOptions.showEditorAids !== false) this.buildEditorAids(rawBounds)
-    this.campusGroup.add(buildGround(bounds))
-    if (this.displayOptions.showZones !== false) buildZones(this.data).forEach((o, index) => {
+    this.campusGroup.add(buildGround(bounds, this.theme))
+    if (this.displayOptions.showZones !== false) buildZones(this.data, this.theme).forEach((o, index) => {
       o.userData = { kind: 'zone', index }
-      this.clickableObjects.push(o)
+      this.baseClickableObjects.push(o)
       this.campusGroup.add(o)
     })
     if (this.displayOptions.showPaths !== false) {
-      const builtRoads = buildRoads(this.data, this.roadDisplayOptions)
+      const builtRoads = buildRoads(this.data, this.roadDisplayOptions, this.theme)
       builtRoads.forEach((structure) => {
         const sourceIndex = typeof structure.userData.sourceIndex === 'number' ? structure.userData.sourceIndex : -1
         const group = new THREE.Group()
         structure.traverse((child) => {
           child.userData = { ...child.userData, kind: 'road', index: sourceIndex }
-          if (sourceIndex >= 0 && child instanceof THREE.Mesh) this.clickableObjects.push(child)
+          if (sourceIndex >= 0 && child instanceof THREE.Mesh) this.baseClickableObjects.push(child)
         })
         group.add(structure)
         if (sourceIndex >= 0) {
@@ -330,41 +800,44 @@ export class CampusScene {
         }
         this.campusGroup.add(group)
       })
-      buildRoadJunctions(this.data).forEach((junction) => {
+      buildRoadJunctions(this.data, this.theme).forEach((junction) => {
         junction.userData = { ...junction.userData, kind: 'road', index: -1 }
         this.campusGroup.add(junction)
       })
     }
-    if (this.displayOptions.showWater !== false) buildWaters(this.data).forEach((structure, index) => {
+    if (this.displayOptions.showWater !== false) buildWaters(this.data, this.theme).forEach((structure, index) => {
       const group = new THREE.Group()
       structure.traverse((child) => {
         child.userData = { ...child.userData, kind: 'water', index }
-        if (child instanceof THREE.Mesh) this.clickableObjects.push(child)
+        if (child instanceof THREE.Mesh) this.baseClickableObjects.push(child)
       })
       group.add(structure)
       this.campusGroup.add(group)
     })
-    if (this.displayOptions.showFields !== false) buildFields(this.data).forEach((o, index) => {
+    if (this.displayOptions.showFields !== false) buildFields(this.data, this.theme).forEach((o, index) => {
       o.userData = { kind: 'field', index }
-      this.clickableObjects.push(o)
+      this.baseClickableObjects.push(o)
       this.campusGroup.add(o)
     })
-    if (this.displayOptions.showBuildings !== false) this.data.buildings.forEach((b, index) => {
-      const mesh = buildBuilding(b, index === this.selectedIndex)
-      this.buildingObjects.set(index, mesh)
-      mesh.traverse((child) => {
-        child.userData = { ...child.userData, kind: 'building', index }
-        if (child instanceof THREE.Mesh) this.clickableObjects.push(child)
+    if (this.displayOptions.showBuildings !== false) {
+      this.data.buildings.forEach((b, index) => {
+        const mesh = buildBuilding(b, index === this.selectedIndex, this.theme)
+        this.buildingObjects.set(index, mesh)
+        mesh.traverse((child) => {
+          child.userData = { ...child.userData, kind: 'building', index }
+          if (child instanceof THREE.Mesh) this.baseClickableObjects.push(child)
+        })
+        this.campusGroup.add(mesh)
       })
-      this.campusGroup.add(mesh)
-    })
+      this.buildBuildingRoofLabels()
+    }
     if (this.displayOptions.showPois !== false) {
-      const { objects, labels } = buildPois({ ...this.data, pois: visiblePois(this.data, true) }, this.labelLayer)
+      const { objects, labels } = buildPois({ ...this.data, pois: visiblePois(this.data, true) }, this.labelLayer, this.theme)
       const poiGroups = new Map<string, THREE.Group>()
       objects.forEach((o) => {
         const poi = o.userData
         if (!poi.kind) o.userData = { kind: 'poi' }
-        this.clickableObjects.push(o)
+        this.baseClickableObjects.push(o)
         const id = typeof o.userData.id === 'string' ? o.userData.id : ''
         const group = poiGroups.get(id) ?? new THREE.Group()
         group.add(o)
@@ -373,8 +846,61 @@ export class CampusScene {
       poiGroups.forEach((group, id) => { this.poiObjects.set(id, group); this.campusGroup.add(group) })
       this.labels.push(...labels)
     }
-    if (this.displayOptions.showTrees !== false) buildTrees(this.data).forEach((o) => this.campusGroup.add(o))
+    if (this.displayOptions.showTrees !== false) buildTrees(this.data, this.theme).forEach((o) => this.campusGroup.add(o))
+
+    // 若当前处于室内 3D 剖切态（如在室内模式切换日夜主题），保留并重建当前层剖切
+    if (this.indoorState) {
+      const active = { ...this.indoorState }
+      this.setIndoorView(active.buildingIndex, active.level, active.pickedRoomId, { focus: false, animate: false })
+      this.applyFlattenFactor(this.flattenTarget)
+    } else {
+      this.syncClickableObjects()
+    }
     this.buildSelectionHighlight()
+  }
+
+  private buildBuildingRoofLabels(): void {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return
+    const landmarkNames = new Set(
+      visiblePois(this.data, true)
+        .filter((p) => p.kind === 'landmark' || p.kind === 'gate')
+        .map((p) => p.name.trim()),
+    )
+    this.data.buildings.forEach((b, index) => {
+      const name = (b.name ?? '').trim()
+      if (!name || name === b.id) return
+      const hasIndoor = Array.isArray(b.floors) && b.floors.length > 0
+      // 若已有同名地标牌且无室内楼层徽标，避免重复叠牌；有室内建模的楼优先挂带层数徽标的建筑屋顶牌
+      if (!hasIndoor && landmarkNames.has(name)) return
+
+      const area = b.size[0] * b.size[1]
+      const tier: 1 | 2 | 3 = hasIndoor || b.height >= 26 || area >= 2200
+        ? 1
+        : (b.category === 'dorm' ? 3 : 2)
+
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = `map-label building-label tier-${tier}${hasIndoor ? ' has-indoor' : ''}${index === this.selectedIndex ? ' is-selected' : ''}`
+      const badgeText = hasIndoor ? ` · ${b.floors!.length}层3D` : ''
+      btn.textContent = `${name}${badgeText}`
+      if (typeof btn.addEventListener === 'function') {
+        btn.addEventListener('click', (ev) => {
+          ev.stopPropagation?.()
+          this.onEntityLabelClick?.({ kind: 'building', index })
+        })
+      }
+      this.labelLayer.appendChild(btn)
+      this.buildingLabels.push({
+        buildingIndex: index,
+        buildingId: b.id,
+        name,
+        tier,
+        hasIndoor,
+        worldPosition: [b.position[0], b.height + 2.6, b.position[1]],
+        widthEstimate: Math.max(58, btn.textContent.length * 12 + 20),
+        element: btn,
+      })
+    })
   }
 
   private buildEditorAids(bounds: { center: [number, number]; width: number; depth: number }): void {
@@ -421,8 +947,9 @@ export class CampusScene {
 
   private lineHighlight(points: [number, number][]): void {
     if (points.length < 2) return
+    const color = SCENE_PALETTE[this.theme].selectedEdge
     const geometry = new THREE.BufferGeometry().setFromPoints(points.map(([x, z]) => new THREE.Vector3(x, 1.2, z)))
-    const line = new THREE.LineLoop(geometry, new THREE.LineBasicMaterial({ color: COLORS.selectedEdge, linewidth: 2 }))
+    const line = new THREE.LineLoop(geometry, new THREE.LineBasicMaterial({ color, linewidth: 2 }))
     this.highlightGroup.add(line)
   }
 
@@ -430,7 +957,9 @@ export class CampusScene {
     this.disposeHighlights()
     const selection = this.editorSelection
     if (!selection || !this.data) return
+    const edgeColor = SCENE_PALETTE[this.theme].selectedEdge ?? COLORS.selectedEdge
     if (selection.kind === 'building') {
+      if (this.indoorState?.buildingIndex === selection.index) return
       const building = this.data.buildings[selection.index]
       if (building) this.lineHighlight(buildingPolygon(building))
     } else if (selection.kind === 'road') {
@@ -439,7 +968,7 @@ export class CampusScene {
     } else if (selection.kind === 'road-node') {
       const node = this.data.roadNetwork?.nodes.find((candidate) => candidate.id === selection.id)
       if (node) {
-        const ring = new THREE.Mesh(new THREE.RingGeometry(4, 6, 24), new THREE.MeshBasicMaterial({ color: COLORS.selectedEdge, side: THREE.DoubleSide }))
+        const ring = new THREE.Mesh(new THREE.RingGeometry(4, 6, 24), new THREE.MeshBasicMaterial({ color: edgeColor, side: THREE.DoubleSide }))
         ring.rotation.x = -Math.PI / 2
         ring.position.set(node.position[0], 1.2, node.position[1])
         this.highlightGroup.add(ring)
@@ -458,9 +987,9 @@ export class CampusScene {
       if (!rawPoi) return
       const poi = resolvedPoi(rawPoi, this.data.buildings)
       if (poi) {
-        const ring = new THREE.Mesh(new THREE.RingGeometry(3, 4, 32), new THREE.MeshBasicMaterial({ color: COLORS.selectedEdge, side: THREE.DoubleSide }))
+        const ring = new THREE.Mesh(new THREE.RingGeometry(3, 4, 32), new THREE.MeshBasicMaterial({ color: edgeColor, side: THREE.DoubleSide }))
         ring.rotation.x = -Math.PI / 2
-        ring.position.set(poi.position[0], 1.2, poi.position[2])
+        ring.position.set(poi.position[0], Math.max(1.2, poi.position[1] + 0.35), poi.position[2])
         this.highlightGroup.add(ring)
       }
     }
@@ -601,8 +1130,12 @@ export class CampusScene {
     }
   }
 
-  setOverviewCamera(): void {
+  setOverviewCamera(options?: CameraMotionOptions): void {
     if (!this.data) return
+    const prevPos = this.camera.position.clone()
+    const prevTarget = this.controls.target.clone()
+    const prevUp = this.camera.up.clone()
+
     const rawBounds = deriveCampusBounds(this.data, this.roadDisplayOptions)
     const maxDim = Math.max(rawBounds.width, rawBounds.depth)
     const target = new THREE.Vector3(rawBounds.center[0], 0, rawBounds.center[1])
@@ -624,11 +1157,6 @@ export class CampusScene {
       }
     }
 
-    // Choose the closest camera distance whose full campus projection still
-    // clears the toolbar and the mobile selection toast.
-    // 留白不写死：顶栏在上、状态条 / 抽屉在下、左右各一条 padding，全部由 CSS 令牌
-    // （--map-inset-*）给出，再由视口尺寸换算成 NDC。上下本来就不对称，
-    // 换成对称留白等于白白浪费一截视口——默认 peek 抽屉时下沿能多让出一大块。
     const safe = this.readSafeInsets()
     const viewportW = Math.max(1, this.host.clientWidth)
     const viewportH = Math.max(1, this.host.clientHeight)
@@ -638,7 +1166,7 @@ export class CampusScene {
     const maxNdcY = clamp(1 - ndcOf(safe.top, viewportH), 0.55, 0.96)
     const minNdcY = -clamp(1 - ndcOf(safe.bottom, viewportH), 0.55, 0.96)
     const fits = (distance: number): boolean => {
-      this.camera.near = 5
+      this.camera.near = 2
       this.camera.far = Math.max(5000, distance * 4)
       this.camera.up.set(0, 1, 0)
       this.camera.position.copy(target).addScaledVector(viewDirection, distance)
@@ -658,48 +1186,92 @@ export class CampusScene {
       else nearDistance = distance
     }
 
+    const overviewPos = target.clone().addScaledVector(viewDirection, farDistance)
+    this.camera.near = 2
+    this.camera.far = Math.max(5000, farDistance * 4)
+    this.controls.maxDistance = Math.max(farDistance * 1.25, 1200)
+    // 解锁深层放大：允许直接从总览滚轮一路拉近到 8m 室内房间尺度，不再卡在 60m 高空
+    this.controls.minDistance = 8
+    this.controls.maxPolarAngle = Math.PI / 2.06
+
+    if (options?.animate && canAnimateInEnv() && this.onFrameRequest !== null) {
+      this.camera.position.copy(prevPos)
+      this.controls.target.copy(prevTarget)
+      this.camera.up.copy(prevUp)
+      this.camera.updateProjectionMatrix()
+      this.flyTo(overviewPos, target, { animate: true, durationMs: options.durationMs ?? 820 })
+      return
+    }
+
+    this.cameraTween = null
     this.controls.target.copy(target)
     this.camera.up.set(0, 1, 0)
-    this.camera.position.copy(target).addScaledVector(viewDirection, farDistance)
+    this.camera.position.copy(overviewPos)
     this.camera.lookAt(target)
-    this.camera.near = 5
-    this.camera.far = Math.max(5000, farDistance * 4)
-    // 留 1.25 倍余量就够：原来是 3 倍还能拉到 4200，滚轮/双指一缩就退到看不清楼体量。
-    this.controls.maxDistance = Math.max(farDistance * 1.25, 1200)
-    this.controls.minDistance = 60
-    this.controls.maxPolarAngle = Math.PI / 2.08
     this.camera.updateProjectionMatrix()
     this.controls.update()
   }
 
-  focusBuilding(index: number): void {
+  private buildingAzimuth(b: Building): number {
+    const poly = buildingPolygon(b)
+    const principal = principalBearingRad(poly)
+    const curOffset = this.camera.position.clone().sub(this.controls.target)
+    const curAz = Math.hypot(curOffset.x, curOffset.z) > 1
+      ? Math.atan2(curOffset.z, curOffset.x)
+      : (135 * Math.PI) / 180
+    const candA = principal + Math.PI / 2
+    const candB = principal - Math.PI / 2
+    const diff = (a: number, c: number): number => Math.abs(Math.atan2(Math.sin(a - c), Math.cos(a - c)))
+    return diff(candA, curAz) <= diff(candB, curAz) ? candA : candB
+  }
+
+  focusBuilding(index: number, options?: CameraMotionOptions): void {
     const b = this.data.buildings[index]
     if (!b) return
-    const target = new THREE.Vector3(b.position[0], Math.max(8, b.height * 0.55), b.position[1])
+    const target = new THREE.Vector3(b.position[0], Math.max(5, b.height * 0.42), b.position[1])
     const footprintSize = Math.max(b.size[0], b.size[1])
-    // 距离跟着「楼有多高 + 占地多大」走：矮楼不用仰视，高楼也不会顶出画面。
-    const dist = Math.min(420, Math.max(70, footprintSize * 1.8 + b.height * 3))
-    // 缩放上下限按这栋楼放开，focusPoi / setOverviewCamera 会再重置回总览范围。
-    this.controls.minDistance = Math.max(40, b.height * 1.2)
-    this.controls.maxDistance = Math.max(dist * 3, 1600)
-    this.controls.target.copy(target)
-    this.camera.position.set(target.x - dist * 0.7, target.y + dist * 0.8, target.z + dist)
-    this.camera.updateProjectionMatrix()
-    this.controls.update()
+    const dist = Math.min(340, Math.max(46, footprintSize * 1.45 + b.height * 2.15))
+    this.controls.minDistance = 8
+    this.controls.maxDistance = Math.max(this.controls.maxDistance, dist * 4, 1800)
+    this.controls.maxPolarAngle = Math.PI / 2.06
+
+    const azimuth = this.buildingAzimuth(b)
+    const pitchRad = (39 * Math.PI) / 180
+    const horiz = Math.cos(pitchRad) * dist
+    const vert = Math.sin(pitchRad) * dist
+    const pos = new THREE.Vector3(
+      target.x + Math.cos(azimuth) * horiz,
+      target.y + vert,
+      target.z + Math.sin(azimuth) * horiz,
+    )
+    this.flyTo(pos, target, { animate: options?.animate, durationMs: options?.durationMs ?? 780 })
   }
 
-  focusPoi(id: string): void {
+  focusPoi(id: string, options?: CameraMotionOptions): void {
     const rawPoi = this.data.pois.find((item) => item.id === id)
     if (!rawPoi) return
     const poi = resolvedPoi(rawPoi, this.data.buildings)
-    const target = new THREE.Vector3(poi.position[0], Math.max(poi.position[1], 7.2), poi.position[2])
-    const dist = Math.max(55, this.campusSize * 0.18)
-    this.controls.minDistance = 60
-    this.controls.maxDistance = Math.max(this.campusSize * 2, 1600)
-    this.controls.target.copy(target)
-    this.camera.position.set(target.x - dist * 0.7, target.y + dist * 0.8, target.z + dist)
-    this.camera.updateProjectionMatrix()
-    this.controls.update()
+    const target = new THREE.Vector3(poi.position[0], Math.max(poi.position[1], 4.5), poi.position[2])
+    const dist = rawPoi.sourceBuildingId ? 68 : Math.min(180, Math.max(48, this.campusSize * 0.11))
+    this.controls.minDistance = 8
+    this.controls.maxDistance = Math.max(this.controls.maxDistance, this.campusSize * 2, 1800)
+    this.controls.maxPolarAngle = Math.PI / 2.06
+
+    const pos = new THREE.Vector3(target.x - dist * 0.62, target.y + dist * 0.72, target.z + dist * 0.76)
+    this.flyTo(pos, target, { animate: options?.animate, durationMs: options?.durationMs ?? 720 })
+  }
+
+  focusBounds(center: [number, number], size: number, options?: CameraMotionOptions): void {
+    const target = new THREE.Vector3(center[0], 0, center[1])
+    const distance = Math.max(75, size * 1.65)
+    this.controls.minDistance = 8
+    this.controls.maxDistance = Math.max(this.controls.maxDistance, distance * 2.5, 1800)
+    const pos = new THREE.Vector3(
+      center[0] - distance * 0.62,
+      distance * 0.78,
+      center[1] + distance * 0.72,
+    )
+    this.flyTo(pos, target, { animate: options?.animate, durationMs: options?.durationMs ?? 780 })
   }
 
   resize(): void {
@@ -709,13 +1281,47 @@ export class CampusScene {
     this.camera.updateProjectionMatrix()
   }
 
+  private stepAnimations(): boolean {
+    let active = false
+    const now = nowMs()
+
+    if (this.cameraTween) {
+      const tw = this.cameraTween
+      const rawT = Math.min(1, Math.max(0, (now - tw.startMs) / tw.durationMs))
+      const eased = easeInOutCubic(rawT)
+      this.controls.target.lerpVectors(tw.fromTarget, tw.toTarget, eased)
+      this.camera.position.lerpVectors(tw.fromPos, tw.toPos, eased)
+      this.camera.up.lerpVectors(tw.fromUp, tw.toUp, eased).normalize()
+      this.camera.lookAt(this.controls.target)
+      if (rawT >= 1) {
+        this.cameraTween = null
+      } else {
+        active = true
+      }
+    }
+
+    if (Math.abs(this.flattenCurrent - this.flattenTarget) > 1e-3) {
+      const rawT = Math.min(1, Math.max(0, (now - this.flattenStartMs) / this.flattenDurationMs))
+      const eased = easeInOutCubic(rawT)
+      const next = this.flattenFrom + (this.flattenTarget - this.flattenFrom) * eased
+      this.applyFlattenFactor(rawT >= 1 ? this.flattenTarget : next)
+      if (rawT < 1) active = true
+    }
+
+    return active
+  }
+
   render(_elapsed: number): void {
     const started = this.metrics.begin()
+    const animating = this.stepAnimations()
     this.controls.update()
     this.renderer.render(this.scene, this.camera)
     this.updateLabels()
     const info = this.renderer.info
     this.metrics.end(started, { calls: info.render.calls, triangles: info.render.triangles, geometries: info.memory.geometries, textures: info.memory.textures })
+    if (animating) {
+      this.onFrameRequest?.()
+    }
   }
 
   getRenderMetrics(): RenderMetrics {
@@ -731,23 +1337,127 @@ export class CampusScene {
   }
 
   private updateLabels(): void {
-    const w = this.host.clientWidth, h = this.host.clientHeight
-    const placed: { x: number; y: number; width: number }[] = []
-    const level = poiDisplayLevel(this.camera.position.distanceTo(this.controls.target), this.campusSize)
-    const ranked = this.labels.map((t) => {
+    const w = this.host.clientWidth
+    const h = this.host.clientHeight
+    if (!w || !h) return
+    const showAll = this.displayOptions.showLabels !== false
+    const distance = this.camera.position.distanceTo(this.controls.target)
+    const ratio = distance / Math.max(1, this.campusSize)
+    const level = poiDisplayLevel(distance, this.campusSize)
+    const fovRad = (this.camera.fov * Math.PI) / 180
+    const metersPerPx = (2 * Math.tan(fovRad / 2) * Math.max(1, distance)) / Math.max(1, h)
+    const placed: Array<{ x: number; y: number; width: number; height: number }> = []
+
+    const tryPlace = (
+      el: HTMLElement,
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+      eligible: boolean,
+      forceNoCollide = false,
+    ): void => {
+      const inside = x >= -70 && x <= w + 70 && y >= -24 && y <= h + 24
+      const clashes = !forceNoCollide && placed.some(
+        (p) => Math.abs(p.x - x) < (p.width + width) / 2 + 8 && Math.abs(p.y - y) < (p.height + height) / 2 + 6,
+      )
+      const show = showAll && eligible && inside && !clashes
+      el.style.opacity = show ? '1' : '0'
+      el.style.pointerEvents = show ? 'auto' : 'none'
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`
+      if (show) placed.push({ x, y, width, height })
+    }
+
+    // 1. 室内剖切激活时：优先排布当前楼层的 3D 房间 / 楼梯电梯核 / 出入口标签
+    if (this.indoorState && this.indoorLabels.length > 0) {
+      const rankedIndoor = [...this.indoorLabels]
+        .map((entry) => {
+          const [wx, wy, wz] = entry.spec.worldPosition
+          this.tempVector.set(wx, wy, wz).project(this.camera)
+          const priority = entry.spec.picked
+            ? -3
+            : entry.spec.kind === 'room'
+              ? -2
+              : -1
+          return {
+            entry,
+            depth: this.tempVector.z,
+            priority,
+            spanPx: entry.spec.spanMeters / Math.max(0.01, metersPerPx),
+            x: ((this.tempVector.x + 1) / 2) * w,
+            y: ((-this.tempVector.y + 1) / 2) * h,
+          }
+        })
+        .sort((a, b) => a.priority - b.priority || b.spanPx - a.spanPx || a.depth - b.depth)
+
+      for (const item of rankedIndoor) {
+        const inFrustum = item.depth < 1 && item.depth > -1
+        const minSpanPx = item.entry.spec.kind === 'room' ? 26 : 34
+        const eligible = inFrustum && (item.entry.spec.picked || item.spanPx >= minSpanPx)
+        tryPlace(
+          item.entry.element,
+          item.x,
+          item.y,
+          item.entry.widthEstimate,
+          24,
+          eligible,
+          item.entry.spec.picked,
+        )
+      }
+    }
+
+    // 2. 分级建筑屋顶铭牌（Tier 1 室内/核心地标全览可见，Tier 2 中景展开，Tier 3 近景展开）
+    const activeIndoorBuilding = this.indoorState?.buildingIndex ?? -1
+    const rankedBuildings = this.buildingLabels
+      .map((entry) => {
+        const [wx, wy, wz] = entry.worldPosition
+        const flattenedY = entry.buildingIndex === activeIndoorBuilding
+          ? wy
+          : LAYER.building + (wy - LAYER.building) * this.flattenCurrent
+        this.tempVector.set(wx, flattenedY, wz).project(this.camera)
+        const selectedBoost = entry.buildingIndex === this.selectedIndex ? -1 : 0
+        return {
+          entry,
+          depth: this.tempVector.z,
+          priority: selectedBoost + entry.tier,
+          x: ((this.tempVector.x + 1) / 2) * w,
+          y: ((-this.tempVector.y + 1) / 2) * h,
+        }
+      })
+      .sort((a, b) => a.priority - b.priority || a.depth - b.depth)
+
+    let placedBuildings = 0
+    const buildingBudget = this.indoorState ? 8 : Math.max(12, level.maxLabels)
+    for (const item of rankedBuildings) {
+      const hiddenByCutaway = item.entry.buildingIndex === activeIndoorBuilding
+      const tierAllowed = item.entry.buildingIndex === this.selectedIndex
+        || item.entry.tier === 1
+        || (item.entry.tier === 2 && ratio <= 0.76)
+        || (item.entry.tier === 3 && ratio <= 0.42)
+      const inFrustum = item.depth < 1 && item.depth > -1
+      const eligible = !hiddenByCutaway && tierAllowed && inFrustum && placedBuildings < buildingBudget
+      const before = placed.length
+      tryPlace(item.entry.element, item.x, item.y, item.entry.widthEstimate, 24, eligible)
+      if (placed.length > before) placedBuildings += 1
+    }
+
+    // 3. 室外地标 / 校门 / 服务 POI 标签（共用同一张碰撞表，彻底消除叠字）
+    const rankedPois = this.labels.map((t) => {
       this.tempVector.set(t.marker.position[0], Math.max(t.marker.position[1], 7.2), t.marker.position[2]).project(this.camera)
       const kindPriority = t.marker.kind === 'landmark' ? 0 : t.marker.kind === 'gate' ? 1 : 2
       const width = Math.max(58, t.marker.name.length * 13 + 20)
       return { t, depth: this.tempVector.z, kindPriority, width, x: ((this.tempVector.x + 1) / 2) * w, y: ((-this.tempVector.y + 1) / 2) * h }
     }).sort((a, b) => a.kindPriority - b.kindPriority || a.depth - b.depth)
-    for (const [rank, r] of ranked.entries()) {
+
+    for (const [rank, r] of rankedPois.entries()) {
       const visible = rank < level.maxLabels && r.depth < 1 && r.depth > -1
       const inside = r.x >= -80 && r.x <= w + 80 && r.y >= -30 && r.y <= h + 30
-      const clashes = placed.some((p) => Math.abs(p.x - r.x) < (p.width + r.width) / 2 + 8 && Math.abs(p.y - r.y) < 30)
-      const show = this.displayOptions.showLabels !== false && visible && inside && !clashes
+      const clashes = placed.some((p) => Math.abs(p.x - r.x) < (p.width + r.width) / 2 + 8 && Math.abs(p.y - r.y) < 28)
+      const show = showAll && visible && inside && !clashes
       r.t.element.style.opacity = show ? '1' : '0'
+      r.t.element.style.pointerEvents = 'none'
       r.t.element.style.transform = `translate(${r.x}px, ${r.y}px) translate(-50%, -50%)`
-      if (show) placed.push({ x: r.x, y: r.y, width: r.width })
+      if (show) placed.push({ x: r.x, y: r.y, width: r.width, height: 24 })
     }
   }
 }
