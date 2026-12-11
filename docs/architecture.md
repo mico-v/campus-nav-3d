@@ -96,9 +96,9 @@ flowchart TD
 | `src/deeplink/` | 领域核心层 | 统一 URL 解析器：同时支持 `?q=`、`?building=&level=`、`?from=&to=&mode=` 与 `/go?...` |
 | `src/data/` | 领域核心层 | 数据类型、`campus-pack/2` 适配器、在线 `/api/campus` 探测与回落、路网拓扑生成与归一化、室内外校验 |
 | `src/navigation/` | 领域核心层 | 多出行方式（步行/骑行/车行）运行时 A*、任意坐标吸附接入、多途经点路线聚合与摘要格式化 |
-| `src/scene/` | 渲染与界面层 | `geo.ts` 坐标映射、Three.js 实体网格构建器、`CampusScene` 相机/光照/拾取/标签与按需渲染 |
-| `src/ui/` | 渲染与界面层 | 地图页顶栏导航、搜索与别名过滤、浮层详情卡、室内楼层与店面切换条、路线导航面板、比例尺、WebGL 兜底页 |
-| `src/editor/` | 渲染与界面层 | 2D Canvas 几何与路网拓扑编辑器、右侧属性表单、室内平面（楼层/房间多边形/门点/竖向连接）编辑器、撤销栈 |
+| `src/scene/` | 渲染与界面层 | `geo.ts` 坐标映射、克制建筑白模与日夜双主题（`theme.ts` / `buildingModel.ts`）、**同场景 3D 室内剖切建模**（`indoorModel.ts`：楼板、内缩 3D 房间体块、阶梯楼梯/玻璃电梯井、门户标牌、占位房间自动排布）、`CampusScene` 平滑相机飞行（`flyTo`）、8m 深层缩放与水平地面滑动、三级防碰撞屋顶/房间铭牌与按需渲染 |
+| `src/ui/` | 渲染与界面层 | 地图页顶栏导航、**归一化跨楼层检索引擎**（`find.ts`：中文数字归一、口语简称扩展、3D 教室与店面检索）、**3D 姿态罗盘球与视角控制器**（`camera-hud.ts`）、7 栋样板建筑快捷导览、浮层详情卡（含独立 3D 室内空间卡片）、室内楼层与空间切换条、路线导航面板、比例尺、WebGL 兜底页 |
+| `src/editor/` | 渲染与界面层 | 2D Canvas 几何与路网拓扑编辑器、右侧属性表单、室内平面（楼层/房间多边形/一键自动排布占位房间/门点/竖向连接）编辑器、撤销栈 |
 | `src/landing/` | 应用入口层 | `index.html` 与 `plan.html` 共用的交互脚本与打印/目录高亮样式 |
 | `src/theme/` | 渲染与界面层 | 全站共用的 Material 3 深浅色 CSS 变量令牌表（`tokens.css`） |
 | `tools/` | 包存储与工具链 | 本地数据包文件读写辅助（`campus-store.ts`）与项目里程碑追踪脚本（`project-status.mjs`） |
@@ -107,9 +107,9 @@ flowchart TD
 
 ---
 
-## 4. 坐标系与几何契约
+## 4. 坐标系、同场景 3D 室内剖切与相机控制契约
 
-系统内部严格区分**包内平面坐标**与**运行时三维坐标**，禁止混用轴序：
+系统内部严格区分**包内平面坐标**与**运行时三维坐标**，禁止混用轴序，并采用**同场景 3D 室内剖切（Same-Scene 3D Cutaway）**统一承载室外与室内空间：
 
 1. **包内平面坐标（`campus-pack/2`）**：
    - `crs: "local-meters"`，单位为米，`pack.json` 的 `origin` 记录地理锚点经纬度，`bounds` 记录 `{ min: [minX, minZ], max: [maxX, maxZ] }` 世界坐标范围。
@@ -119,6 +119,10 @@ flowchart TD
    - `PoiMarker.position` 固定为三维元组 `[x, y, z]`，其中 `x = at[0]`、`y = elevation`（默认贴地为 `0`，二层及以上按 `elevation` 或 `level * 4` 米计）、`z = at[1]`。
    - 3D 图钉渲染（`buildPois`）在绘制球头与针杆时使用 `pinY = Math.max(poi.position[1], 7.2)` 抬升视觉高度，保证贴地 POI 针杆完整立于地面之上，同时绝不原地修改 `poi.position` 数据。
    - 所有平面多边形拉伸为 Three.js `Shape` / `ExtrudeGeometry` 时统一经过 `src/scene/geo.ts`，避免 `rotateX(-π/2)` 引起 `Z` 轴镜像翻转。
+3. **同场景 3D 室内剖切架构（借鉴 `NJUPT-CS-StuDev/studev`）**：
+   - **不拆第二页面或独立 2D 子画布**：切入某栋建筑的楼层（`setIndoorView(buildingIndex, level, pickedRoomId)`）时，直接在同一个世界坐标场景中隐藏该楼完整外立面、保留下层半透明基座并铺开当前层建筑楼板（`plate`），同时将周边所有背景建筑在 `420ms` 内平滑压低至 `22%` 高度（`flatten`），彻底消除邻近高楼对室内视线的遮挡。
+   - **高辨识度室内构件**：每个房间多边形向质心内缩 `0.95`（留出走廊与隔墙缝隙）并按功能类别（教室/自习阅览/实验室/餐饮/商铺/服务/办公/洗手间）拉伸为 `1.15–1.55m` 剖切矮墙体块，叠加阶梯式楼梯核、半透明玻璃电梯井与出入口门户标牌；所有 3D 房间网格在射线拾取（`pickEntity`）中享有最高命中优先级。
+   - **相机控制与姿态球**：解锁 `8m` 室内级深层放大（`controls.minDistance = 8`）与光标指向缩放（`zoomToCursor = true`），开启水平地面平移（`screenSpacePanning = false` + `target.y >= 0` 钳制）杜绝拖拽钻入地下；聚焦建筑、楼层或房间时自动沿建筑主轴法向对齐方位角并执行三次缓动飞行（`flyTo`，用户按下或滚轮可随时打断），配合左上角 3D 姿态罗盘球（`camera-hud.ts`）支持拖拽无级旋转俯仰与 `2D 正北俯视 ↔ 3D 轴测` 一键切换。
 
 ---
 

@@ -3,7 +3,10 @@ import * as THREE from 'three'
 const raycaster = new THREE.Raycaster()
 const pointer = new THREE.Vector2()
 
-export type PickedEntity = { kind: 'building'; index: number } | { kind: 'poi'; id: string }
+export type PickedEntity =
+  | { kind: 'building'; index: number }
+  | { kind: 'poi'; id: string }
+  | { kind: 'room'; buildingIndex: number; level: number; roomId: string }
 
 export function pickEntity(
   event: MouseEvent,
@@ -16,7 +19,16 @@ export function pickEntity(
   pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
   raycaster.setFromCamera(pointer, camera)
-  const hit = raycaster.intersectObjects(clickable, true).find((c) => {
+  const intersections = raycaster.intersectObjects(clickable, true)
+  const roomHit = intersections.find((c) => {
+    const d = c.object.userData as { kind?: string; buildingIndex?: number; level?: number; roomId?: string }
+    return d.kind === 'room' && typeof d.buildingIndex === 'number' && typeof d.level === 'number' && typeof d.roomId === 'string'
+  })
+  if (roomHit) {
+    const d = roomHit.object.userData as { buildingIndex: number; level: number; roomId: string }
+    return { kind: 'room', buildingIndex: d.buildingIndex, level: d.level, roomId: d.roomId }
+  }
+  const hit = intersections.find((c) => {
     const d = c.object.userData as { kind?: string; index?: number; id?: string }
     return (d.kind === 'building' && typeof d.index === 'number') || (d.kind === 'poi' && typeof d.id === 'string')
   })

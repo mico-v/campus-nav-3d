@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Building, CampusData, PoiMarker } from '../data/campusData'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { LAYER, COLORS } from './theme'
+import { LAYER, COLORS, SCENE_PALETTE, type SceneThemeMode } from './theme'
 import {
   classifyRoad,
   getDisplayRoads,
@@ -26,7 +26,17 @@ function roadRenderWidth(road: { width: number; displayKind: 'graph' | 'road' | 
   return roadDisplayWidth(road)
 }
 
-function roadSurfaceColor(road: { color?: string; surface?: 'asphalt' | 'concrete' | 'paving' | 'gravel'; displayKind: 'graph' | 'road' | 'canal' }): string {
+function roadSurfaceColor(
+  road: { color?: string; surface?: 'asphalt' | 'concrete' | 'paving' | 'gravel'; displayKind: 'graph' | 'road' | 'canal' },
+  theme: SceneThemeMode = 'light',
+): string {
+  if (theme === 'dark') {
+    if (road.displayKind === 'canal') return '#1e506b'
+    if (road.surface === 'asphalt') return '#202830'
+    if (road.surface === 'paving') return '#2b3540'
+    if (road.surface === 'gravel') return '#34322d'
+    return SCENE_PALETTE.dark.road
+  }
   if (road.color) return road.color
   if (road.displayKind === 'canal') return '#76b7d5'
   if (road.surface === 'asphalt') return '#676d72'
@@ -152,10 +162,13 @@ function junctionFootprint(node: { position: [number, number] }, segments: RoadS
   return convexHull(candidates)
 }
 
-export function buildGround(bounds: { center: [number, number]; width: number; depth: number }): THREE.Mesh {
+export function buildGround(
+  bounds: { center: [number, number]; width: number; depth: number },
+  theme: SceneThemeMode = 'light',
+): THREE.Mesh {
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(bounds.width, bounds.depth),
-    new THREE.MeshStandardMaterial({ color: COLORS.ground, roughness: 1, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ color: SCENE_PALETTE[theme].ground, roughness: 1, metalness: 0 }),
   )
   ground.rotation.x = -Math.PI / 2
   ground.position.set(bounds.center[0], LAYER.ground, bounds.center[1])
@@ -163,11 +176,15 @@ export function buildGround(bounds: { center: [number, number]; width: number; d
   return ground
 }
 
-export function buildZones(data: CampusData): THREE.Object3D[] {
+export function buildZones(data: CampusData, theme: SceneThemeMode = 'light'): THREE.Object3D[] {
   return data.zones.map((zone) => {
     const material = new THREE.MeshStandardMaterial({
-      color: zone.color, transparent: true, opacity: zoneOpacity(zone),
-      roughness: 1, metalness: 0, depthWrite: false,
+      color: zone.color,
+      transparent: true,
+      opacity: zoneOpacity(zone) * (theme === 'dark' ? 0.55 : 1),
+      roughness: 1,
+      metalness: 0,
+      depthWrite: false,
     })
     if (zone.footprint && zone.footprint.length >= 3) {
       const mesh = new THREE.Mesh(flatPolygon(zone.footprint), material)
@@ -450,7 +467,7 @@ function buildWaterBridges(data: CampusData, polygon: Point2[]): THREE.Group[] {
   return bridges
 }
 
-export function buildWaters(data: CampusData): THREE.Object3D[] {
+export function buildWaters(data: CampusData, theme: SceneThemeMode = 'light'): THREE.Object3D[] {
   return data.waters.map((water) => {
     const polygon = waterPolygon(water)
     const group = new THREE.Group()
@@ -459,7 +476,7 @@ export function buildWaters(data: CampusData): THREE.Object3D[] {
 
     const bed = new THREE.Mesh(
       flatPolygon(polygon),
-      new THREE.MeshStandardMaterial({ color: '#347f86', roughness: 0.92, metalness: 0 }),
+      new THREE.MeshStandardMaterial({ color: theme === 'dark' ? '#13303d' : '#347f86', roughness: 0.92, metalness: 0 }),
     )
     bed.position.y = LAYER.waterBed
     group.add(markRole(bed, 'water-bed'))
@@ -469,7 +486,7 @@ export function buildWaters(data: CampusData): THREE.Object3D[] {
     if (bankGeometry) {
       const bank = new THREE.Mesh(
         bankGeometry,
-        new THREE.MeshStandardMaterial({ color: '#c9c7ad', roughness: 1, metalness: 0 }),
+        new THREE.MeshStandardMaterial({ color: theme === 'dark' ? '#252f36' : '#c9c7ad', roughness: 1, metalness: 0 }),
       )
       bank.position.y = LAYER.waterBank
       bank.renderOrder = 20
@@ -479,9 +496,9 @@ export function buildWaters(data: CampusData): THREE.Object3D[] {
     const surface = new THREE.Mesh(
       flatPolygon(polygon),
       new THREE.MeshPhysicalMaterial({
-        color: water.color ?? '#5ca4b6',
+        color: theme === 'dark' ? '#1b4d63' : (water.color ?? '#5ca4b6'),
         transparent: true,
-        opacity: 0.78,
+        opacity: theme === 'dark' ? 0.85 : 0.78,
         roughness: 0.2,
         metalness: 0.04,
         clearcoat: 1,
@@ -495,7 +512,7 @@ export function buildWaters(data: CampusData): THREE.Object3D[] {
 
     const shoreline = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints(polygon.map(([x, z]) => new THREE.Vector3(x, LAYER.waterShore, z))),
-      new THREE.LineBasicMaterial({ color: '#e2eee6', transparent: true, opacity: 0.92 }),
+      new THREE.LineBasicMaterial({ color: theme === 'dark' ? '#3d6b7d' : '#e2eee6', transparent: true, opacity: theme === 'dark' ? 0.55 : 0.92 }),
     )
     shoreline.renderOrder = 24
     group.add(markRole(shoreline, 'water-shoreline'))
@@ -516,21 +533,19 @@ function fieldMarkingLine(points: [number, number][], material: THREE.LineBasicM
   )
 }
 
-export function buildFields(data: CampusData): THREE.Object3D[] {
+export function buildFields(data: CampusData, theme: SceneThemeMode = 'light'): THREE.Object3D[] {
   return data.fields.map((field) => {
     const group = new THREE.Group()
     const trackField = isTrackField(field)
+    const darkFieldColor = trackField ? '#573224' : '#1d4430'
     const baseMaterial = new THREE.MeshStandardMaterial({
-      color: field.color ?? (trackField ? '#c9784d' : '#6faa63'),
+      color: theme === 'dark' ? darkFieldColor : (field.color ?? (trackField ? '#c9784d' : '#6faa63')),
       roughness: 1,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
     const hasFootprint = field.footprint && field.footprint.length >= 3
-    // Track outlines and inner pitches are separate authored field records.
-    // Keep the track below other sports surfaces so the pitch reads as the
-    // infield instead of z-fighting with a second full-size plane.
     const surfaceY = trackField ? LAYER.field : LAYER.fieldSurface
 
     if (hasFootprint) {
@@ -554,7 +569,9 @@ export function buildFields(data: CampusData): THREE.Object3D[] {
       [field.center[0] + field.size[0] / 2, field.center[1] + field.size[1] / 2],
       [field.center[0] - field.size[0] / 2, field.center[1] + field.size[1] / 2],
     ]
-    const markingMaterial = new THREE.LineBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.82 })
+    const lineColor = theme === 'dark' ? '#94a3b8' : '#f8fafc'
+    const lineOpacity = theme === 'dark' ? 0.45 : 0.82
+    const markingMaterial = new THREE.LineBasicMaterial({ color: lineColor, transparent: true, opacity: lineOpacity })
     const outline = fieldMarkingLine(points, markingMaterial, offset)
     outline.position.y = surfaceY
     group.add(outline)
@@ -575,7 +592,7 @@ export function buildFields(data: CampusData): THREE.Object3D[] {
       group.add(centerLine)
       const centerCircle = new THREE.Mesh(
         new THREE.RingGeometry(Math.min(maxX - minX, maxZ - minZ) * 0.085, Math.min(maxX - minX, maxZ - minZ) * 0.1, 32),
-        new THREE.MeshBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.82, side: THREE.DoubleSide }),
+        new THREE.MeshBasicMaterial({ color: lineColor, transparent: true, opacity: lineOpacity, side: THREE.DoubleSide }),
       )
       centerCircle.rotation.x = -Math.PI / 2
       centerCircle.position.set((minX + maxX) / 2, surfaceY + 0.05, (minZ + maxZ) / 2)
@@ -585,15 +602,15 @@ export function buildFields(data: CampusData): THREE.Object3D[] {
   })
 }
 
-export function buildTrees(data: CampusData): THREE.Object3D[] {
+export function buildTrees(data: CampusData, theme: SceneThemeMode = 'light'): THREE.Object3D[] {
   if (!data.trees.length) return []
   const group = new THREE.Group()
   const trunkGeometry = new THREE.CylinderGeometry(0.75, 1.2, 6.2, 7)
   const crownGeometry = new THREE.IcosahedronGeometry(4.7, 1)
   const upperCrownGeometry = new THREE.IcosahedronGeometry(3.3, 1)
-  const trunks = new THREE.InstancedMesh(trunkGeometry, new THREE.MeshStandardMaterial({ color: '#9a6a3c', roughness: 1 }), data.trees.length)
-  const crowns = new THREE.InstancedMesh(crownGeometry, new THREE.MeshStandardMaterial({ color: '#5ba46b', roughness: 1 }), data.trees.length)
-  const upperCrowns = new THREE.InstancedMesh(upperCrownGeometry, new THREE.MeshStandardMaterial({ color: '#74b97c', roughness: 1 }), data.trees.length)
+  const trunks = new THREE.InstancedMesh(trunkGeometry, new THREE.MeshStandardMaterial({ color: theme === 'dark' ? '#4a3522' : '#9a6a3c', roughness: 1 }), data.trees.length)
+  const crowns = new THREE.InstancedMesh(crownGeometry, new THREE.MeshStandardMaterial({ color: theme === 'dark' ? '#234a34' : '#5ba46b', roughness: 1 }), data.trees.length)
+  const upperCrowns = new THREE.InstancedMesh(upperCrownGeometry, new THREE.MeshStandardMaterial({ color: theme === 'dark' ? '#2c5b3e' : '#74b97c', roughness: 1 }), data.trees.length)
   const matrix = new THREE.Matrix4()
   const quaternion = new THREE.Quaternion()
   const position = new THREE.Vector3()
@@ -684,12 +701,13 @@ export function buildRoadStrokeGeometries(points: [number, number][], width: num
  * compatible corridor meshes cuts the default campus from hundreds of road
  * draw calls to a small, stable number while retaining per-road hit testing.
  */
-export function buildRoads(data: CampusData, options: RoadDisplayOptions = {}): THREE.Group[] {
+export function buildRoads(data: CampusData, options: RoadDisplayOptions = {}, theme: SceneThemeMode = 'light'): THREE.Group[] {
   const buckets = new Map<string, RoadGeometryBucket>()
   for (const road of getDisplayRoads(data, options)) {
     const sourceIndex = data.roads.findIndex((candidate) => road.sourceIds?.includes(candidate.id) || candidate.id === road.id)
     const id = sourceIndex >= 0 ? data.roads[sourceIndex].id : road.id
-    const key = `${sourceIndex}:${road.displayKind}:${roadSurfaceColor(road)}`
+    const surfColor = roadSurfaceColor(road, theme)
+    const key = `${sourceIndex}:${road.displayKind}:${surfColor}`
     const isCanal = classifyRoad(road) === 'canal'
     const w = roadRenderWidth(road)
     const bucket = buckets.get(key) ?? {
@@ -702,8 +720,8 @@ export function buildRoads(data: CampusData, options: RoadDisplayOptions = {}): 
       curb: [],
       markings: [],
       edgeLines: [],
-      surfaceColor: roadSurfaceColor(road),
-      casingColor: isCanal ? '#b5d4e8' : COLORS.roadCasing,
+      surfaceColor: surfColor,
+      casingColor: isCanal ? (theme === 'dark' ? '#17384d' : '#b5d4e8') : SCENE_PALETTE[theme].roadCasing,
       hasSidewalk: false,
     }
     const casingWidth = w + Math.max(1.8, w * 0.18)
@@ -744,7 +762,7 @@ export function buildRoads(data: CampusData, options: RoadDisplayOptions = {}): 
     const sidewalkGeometry = mergeRoadGeometry(bucket.sidewalk)
     if (sidewalkGeometry) {
       const sidewalk = new THREE.Mesh(sidewalkGeometry, new THREE.MeshStandardMaterial({
-        color: '#d0cbc0', roughness: 1, metalness: 0,
+        color: theme === 'dark' ? '#1e2730' : '#d0cbc0', roughness: 1, metalness: 0,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
       }))
       sidewalk.position.y = LAYER.roadSidewalk
@@ -774,7 +792,7 @@ export function buildRoads(data: CampusData, options: RoadDisplayOptions = {}): 
     const curbGeometry = mergeRoadGeometry(bucket.curb)
     if (curbGeometry) {
       const curb = new THREE.Mesh(curbGeometry, new THREE.MeshStandardMaterial({
-        color: '#e6e2d8', roughness: 0.92, metalness: 0,
+        color: theme === 'dark' ? '#323e4a' : '#e6e2d8', roughness: 0.92, metalness: 0,
       }))
       curb.position.y = LAYER.roadCurb
       curb.renderOrder = 33
@@ -783,7 +801,7 @@ export function buildRoads(data: CampusData, options: RoadDisplayOptions = {}): 
     const edgeGeometry = mergeRoadGeometry(bucket.edgeLines)
     if (edgeGeometry) {
       const edges = new THREE.Mesh(edgeGeometry, new THREE.MeshBasicMaterial({
-        color: '#f3f1e8', transparent: true, opacity: 0.72, depthWrite: false,
+        color: theme === 'dark' ? '#64748b' : '#f3f1e8', transparent: true, opacity: theme === 'dark' ? 0.48 : 0.72, depthWrite: false,
       }))
       edges.position.y = LAYER.roadMarking
       edges.renderOrder = 34
@@ -792,7 +810,7 @@ export function buildRoads(data: CampusData, options: RoadDisplayOptions = {}): 
     const markingGeometry = mergeRoadGeometry(bucket.markings)
     if (markingGeometry) {
       const markings = new THREE.Mesh(markingGeometry, new THREE.MeshBasicMaterial({
-        color: '#f8f6e8', transparent: true, opacity: 0.82, depthWrite: false,
+        color: theme === 'dark' ? '#7b8a9b' : '#f8f6e8', transparent: true, opacity: theme === 'dark' ? 0.55 : 0.82, depthWrite: false,
       }))
       markings.position.y = LAYER.roadMarking
       markings.renderOrder = 35
@@ -804,7 +822,7 @@ export function buildRoads(data: CampusData, options: RoadDisplayOptions = {}): 
 }
 
 /** Fill graph intersections so separately authored road corridors read as one junction. */
-export function buildRoadJunctions(data: CampusData): THREE.Object3D[] {
+export function buildRoadJunctions(data: CampusData, theme: SceneThemeMode = 'light'): THREE.Object3D[] {
   if (!data.roadNetwork) return []
   const widthBySource = new Map<string, number>(data.roads.map((road) => [road.id, road.width]))
   const roadBySource = new Map<string, CampusData['roads'][number]>(data.roads.map((road) => [road.id, road]))
@@ -823,8 +841,8 @@ export function buildRoadJunctions(data: CampusData): THREE.Object3D[] {
           color: vehicleRoad ? template.color : undefined,
           surface: template.surface ?? (template.roadClass === 'walkway' ? 'paving' : 'concrete'),
           displayKind: classifyRoad(template),
-        })
-      : COLORS.road
+        }, theme)
+      : SCENE_PALETTE[theme].road
     const geometries = geometriesByColor.get(color) ?? []
     geometries.push(flatPolygon(footprint))
     geometriesByColor.set(color, geometries)
@@ -847,8 +865,8 @@ export function buildRoadJunctions(data: CampusData): THREE.Object3D[] {
   })
 }
 
-export function buildBuilding(building: Building, selected: boolean): THREE.Group {
-  return buildBuildingModel(building, selected)
+export function buildBuilding(building: Building, selected: boolean, theme: SceneThemeMode = 'light'): THREE.Group {
+  return buildBuildingModel(building, selected, theme)
 }
 
 export { buildingColor } from './buildingModel'
@@ -857,21 +875,25 @@ export function resolvePois(data: CampusData): PoiMarker[] {
   return resolvedPois(data)
 }
 
-export function buildPois(data: CampusData, labelLayer: HTMLDivElement): { objects: THREE.Object3D[]; labels: BuiltLabel[] } {
+export function buildPois(data: CampusData, labelLayer: HTMLDivElement, theme: SceneThemeMode = 'light'): { objects: THREE.Object3D[]; labels: BuiltLabel[] } {
   const objects: THREE.Object3D[] = []
   const labels: BuiltLabel[] = []
   for (const poi of resolvePois(data)) {
     const pinY = Math.max(poi.position[1], 7.2)
     const cap = new THREE.Mesh(
       new THREE.SphereGeometry(1.8, 18, 18),
-      new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: poi.color ?? '#ffffff', emissiveIntensity: 0.4 }),
+      new THREE.MeshStandardMaterial({
+        color: theme === 'dark' ? '#e2e8f0' : '#ffffff',
+        emissive: poi.color ?? '#ffffff',
+        emissiveIntensity: theme === 'dark' ? 0.65 : 0.4,
+      }),
     )
     cap.userData = { kind: 'poi', id: poi.id, poi }
     cap.position.set(poi.position[0], pinY, poi.position[2])
     objects.push(cap)
     const stem = new THREE.Mesh(
       new THREE.CylinderGeometry(0.9, 0.9, 7, 12),
-      new THREE.MeshStandardMaterial({ color: poi.color ?? '#ffffff' }),
+      new THREE.MeshStandardMaterial({ color: poi.color ?? (theme === 'dark' ? '#94a3b8' : '#ffffff') }),
     )
     stem.position.set(poi.position[0], pinY - 3.2, poi.position[2])
     stem.userData = { kind: 'poi', id: poi.id, poi }

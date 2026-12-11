@@ -49,7 +49,7 @@ export function indoorRoomsOf(building: Building | undefined, level: number | nu
 }
 
 export type IndoorLevelsHandle = {
-  update: (building: Building | undefined, level: number | null) => void
+  update: (building: Building | undefined, level: number | null, activeRoomId?: string | null) => void
   destroy: () => void
 }
 
@@ -63,7 +63,7 @@ export function mountIndoorLevels(host: HTMLElement, opts: {
   onSelectRoom?: (roomId: string) => void
   onExit?: () => void
 }): IndoorLevelsHandle {
-  const render = (building: Building | undefined, level: number | null): void => {
+  const render = (building: Building | undefined, level: number | null, activeRoomId: string | null = null): void => {
     const options = indoorLevelsOf(building)
     if (!building || !options.length || level === null) {
       host.innerHTML = ''
@@ -72,14 +72,18 @@ export function mountIndoorLevels(host: HTMLElement, opts: {
     }
     const targets = new Set(connectorTargetsOf(opts.data, building, level))
     const rooms = indoorRoomsOf(building, level)
+    const roomCaption = building.category === 'canteen' || building.category === 'service' ? '店面' : '空间'
     host.hidden = false
     host.innerHTML = `
       <div class="indoor-levels-inner" role="group" aria-label="室内楼层切换">
-        <span class="indoor-levels-caption">${escapeHtml(building.name)} · 室内</span>
+        <span class="indoor-levels-caption">${escapeHtml(building.name)} · 3D 剖切</span>
         <div class="indoor-level-buttons">
           ${options.map((option) => `<button type="button" class="indoor-level-btn${option.level === level ? ' is-active' : ''}${targets.has(option.level) ? ' has-connector' : ''}" data-level="${option.level}" aria-pressed="${option.level === level}" title="${escapeHtml(option.label)}${targets.has(option.level) ? ' · 竖向连接' : ''}">${escapeHtml(option.label)}</button>`).join('')}
         </div>
-        ${rooms.length ? `<div class="indoor-room-list" role="group" aria-label="本层店面"><span class="indoor-room-caption">店面</span>${rooms.map((room) => `<button type="button" class="indoor-room-btn" data-room="${escapeHtml(room.id)}" title="${escapeHtml(room.label)}">${escapeHtml(room.label)}</button>`).join('')}</div>` : ''}
+        ${rooms.length ? `<div class="indoor-room-list" role="group" aria-label="本层店面"><span class="indoor-room-caption">${roomCaption}</span>${rooms.map((room) => {
+          const active = activeRoomId === room.id
+          return `<button type="button" class="indoor-room-btn${active ? ' is-active' : ''}" data-room="${escapeHtml(room.id)}" aria-pressed="${active}" title="${escapeHtml(room.label)}">${escapeHtml(room.label)}</button>`
+        }).join('')}</div>` : ''}
         ${opts.onExit ? '<button type="button" class="indoor-exit-btn" title="退出室内楼层，返回整楼视图">整楼</button>' : ''}
       </div>`
   }

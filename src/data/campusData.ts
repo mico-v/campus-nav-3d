@@ -7,7 +7,7 @@ import { validateCampusDataValue } from './campusValidation'
 import { enhanceCampusData } from './campusEnhancements'
 import type { RoadAccess, RoadClass, RoadNetwork, RoadSurface } from './roadNetwork'
 import type { CampusFloor } from './pack-schema'
-import { M5A_DEMO_BUILDING_FIELDS } from './m5aDemoFields'
+import { applyDemoIndoorShowcase } from './m5aDemoFields'
 
 export type ZoneCategory = 'dorm' | 'academic' | 'landscape' | 'sports' | 'service' | 'admin'
 
@@ -318,16 +318,7 @@ export function prepareCampusData(data: CampusData): CanonicalCampusData {
 
 export function createDefaultCampusData(): CanonicalCampusData {
   const data = prepareCampusData(baseCampusData)
-  // 当前 pack 还没有 M5-A 的展示字段；只在默认演示数据里补几栋楼的楼层/入口/设施，
-  // 让 UI 有真实可点的例子。其余建筑保持缺字段状态，走详情面板的回落路径。
-  for (const building of data.buildings) {
-    const demo = M5A_DEMO_BUILDING_FIELDS[building.id]
-    if (!demo) continue
-    if (!building.floors?.length && demo.floors) building.floors = demo.floors
-    if (!building.facilities?.length && demo.facilities) building.facilities = demo.facilities
-    if (!building.info && demo.info) building.info = demo.info
-    if (!building.entrance && demo.entrance) building.entrance = demo.entrance
-  }
+  applyDemoIndoorShowcase(data)
   return data
 }
 
