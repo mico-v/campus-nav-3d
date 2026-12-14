@@ -2024,3 +2024,18 @@ button.map-label {
   font-size: 12px;
 }
 
+
+.map-flat-link {
+  display: grid; place-items: center; min-height: 38px; padding: 0 9px;
+  border-radius: 12px; border: 1px solid var(--outline);
+  color: inherit; text-decoration: none; white-space: nowrap; font-size: 12px;
+}
+.map-flat-link:hover { background: var(--surface-2); }
+@media (max-width: 959px) { .map-flat-link { font-size: 11px; padding-inline: 5px; } }
+.nav-route-caveat { margin: 4px 0; font-size: 11px; color: var(--muted, currentColor); }
+
+.detail-route-link {
+  display: grid; place-items: center; min-height: 44px; margin: 10px 0 2px;
+  border: 1px solid var(--outline); border-radius: 12px; color: inherit;
+  background: var(--surface-2); font-weight: 700; text-decoration: none;
+}

@@ -70,7 +70,7 @@ describe('首屏零闪白', () => {
 
   it('主题脚本在样式表与模块脚本之前执行', () => {
     const scriptAt = demoHtml.indexOf("localStorage.getItem('campusnav-theme')")
-    const moduleAt = demoHtml.indexOf('/src/main.ts')
+    const moduleAt = demoHtml.indexOf('/src/map-entry.ts')
     expect(scriptAt).toBeGreaterThan(0)
     expect(scriptAt).toBeLessThan(moduleAt)
   })

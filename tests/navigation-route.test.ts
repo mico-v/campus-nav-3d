@@ -124,8 +124,8 @@ describe('锚点与 UI 接线', () => {
   it('地图页接线复用 findShortestPath，UI 出示距离/用时/途经节点', () => {
     expect(mainTs).toContain('planRouteBetweenBuildings')
     expect(navUiTs).toContain('距离')
-    expect(navUiTs).toContain('预计用时')
-    expect(navUiTs).toContain('途经节点')
+    expect(navUiTs).toContain('估算用时')
+    expect(navUiTs).toContain('路线节点')
     expect(mainTs).toContain('createRouteOverlay')
     expect(mainTs).toContain("navUi.pickMode()")
   })

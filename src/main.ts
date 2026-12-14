@@ -53,6 +53,7 @@ app.innerHTML = `
       <input id="entity-search" type="search" placeholder="搜索建筑 / 教室（如 C4-302）/ 地点" autocomplete="off" enterkeyhint="search" />
       <div id="search-results" class="search-results" role="listbox" aria-live="polite"></div>
     </div>
+    <a class="map-flat-link" id="map-flat-link" href="?view=2d" title="使用不依赖 WebGL 的二维地图">二维地图</a>
     ${siteNavHtml('demo')}
     <button type="button" class="icon-button" id="theme-toggle" aria-label="切换深浅主题" title="切换深浅主题">◐</button>
   </header>
@@ -60,6 +61,7 @@ app.innerHTML = `
   <div class="indoor-levels" id="indoor-levels" hidden></div>
   <aside class="sidebar" id="sidebar" data-drawer="peek" aria-label="地图面板">
     <button type="button" class="drawer-handle" id="drawer-handle" aria-label="收起或展开面板"><span></span></button>
+    <div id="navigation-ui"></div>
     <section class="card showcase-card" aria-label="3D 室内样板导览">
       <div class="section-head"><h2>室内 3D 样板</h2><span class="muted">一键剖切楼层</span></div>
       <div class="showcase-grid" id="indoor-showcase"></div>
@@ -73,7 +75,6 @@ app.innerHTML = `
       <div id="entity-filters" class="filter-chips" role="group" aria-label="按分类筛选对象"></div>
       <div id="entity-list" class="entity-list"></div>
     </section>
-    <div id="navigation-ui"></div>
   </aside>
   <aside class="detail-card" id="detail-card" aria-label="地点详情" hidden>
     <div class="dc-head">
@@ -105,10 +106,13 @@ const data = await loadLiveCampusOrFallback(toCampusData(pack))
 /** M2-C + M4-A：?q= 与 ?building=&level= 走同一个解析器，互不覆盖。非法参数整条回落。 */
 function resolveDeepLink(href: string): DeepLinkState | null {
   const url = new URL(href, window.location.origin)
+  // Presentation-only query flags must not invalidate the strict route parser.
+  url.searchParams.delete('view')
+  url.searchParams.delete('shell')
   const isEntry = /\.html$/.test(url.pathname)
   const normalized = isEntry
     ? `${url.origin}/usts-tianping${url.search}${url.hash}`
-    : href
+    : url.href
   const parsed = parseDeepLink(normalized)
   if (!parsed || !('pack' in parsed)) return null
   return parsed
@@ -362,7 +366,19 @@ const navUi = mountNavigationUi($<HTMLElement>('#navigation-ui'), {
     applyRoute(false)
   },
   onPickModeChange: () => requestRender(),
-})
+}, { schematic: pack.origin === undefined })
+const flatLink = $<HTMLAnchorElement>('#map-flat-link')
+function updateFlatLink(): void {
+  const url = new URL(window.location.href)
+  url.searchParams.set('view', '2d')
+  for (const [key, index] of [['from', routeState.origin], ['to', routeState.destination]] as const) {
+    if (index !== null && data.buildings[index]) url.searchParams.set(key, data.buildings[index].id)
+    else url.searchParams.delete(key)
+  }
+  flatLink.href = url.href
+}
+updateFlatLink()
+flatLink.addEventListener('click', updateFlatLink)
 const navSummaryEl = app.querySelector<HTMLElement>('#nav-summary')
 if (navSummaryEl) app.appendChild(navSummaryEl)
 navUi.update(data, routeState)
@@ -608,6 +624,22 @@ function syncUi(): void {
   renderDetails(data, panelSelection, details, indoorLevel)
 
   const sel = view.selected
+  if (indoorBuilding && sel) {
+    const roomId = resolvePickedRoomId(sel)
+    const targetRoom = indoorBuilding.floors?.find((f) => f.level === indoorLevel)?.rooms?.find((r) => r.id === roomId)
+    const location = new URL(window.location.href)
+    location.searchParams.set('view', '2d')
+    location.searchParams.set('to', indoorBuilding.id)
+    if (routeState.origin !== null) location.searchParams.set('from', data.buildings[routeState.origin].id)
+    else location.searchParams.delete('from')
+    if (targetRoom) location.searchParams.set('q', targetRoom.name)
+    else location.searchParams.delete('q')
+    const action = document.createElement('a')
+    action.className = 'detail-route-link'
+    action.href = location.href
+    action.textContent = '规划步行路线'
+    details.append(action)
+  }
   if (sel?.kind === 'room') {
     const b = data.buildings[sel.buildingIndex]
     const fl = b?.floors?.find((f) => f.level === sel.level)

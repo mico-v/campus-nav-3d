@@ -85,7 +85,7 @@ flowchart TD
 
 | 路径 | 所属层级 | 职责说明 |
 | --- | --- | --- |
-| `packs/usts-tianping/` | 数据规范层 | 苏州科技大学天平校区权威数据包（`pack.json` 元信息 + `campus.json` 建筑/路网/水系/POI/室内楼层） |
+| `packs/usts-tianping/` | 数据规范层 | 苏州科技大学石湖校区权威数据包（`pack.json` 元信息 + `campus.json` 建筑/路网/水系/POI/室内楼层） |
 | `packs/demo-empty/` | 数据规范层 | 最小合法空校区包样板，用于 Schema 校验与新校区初始化对照 |
 | `packages/campus-schema/` | 数据规范层 | `campus-pack/2` TypeScript 类型、JSON Schema 校验器与 v1→v2 迁移函数 |
 | `packages/campus-cli/` | 包存储与工具链 | `campus-validate`（几何/拓扑/命名/Schema 检查）、`import`（OSM GeoJSON 导入）、`bundle`（打包清单与哈希） |

@@ -193,6 +193,7 @@ describe('s2 建筑接驳路网：硬口径断言', () => {
   })
 
   it('新增段的 centerline 不得穿过任何建筑 footprint（按 s1 口径：终点建筑自身不计）', () => {
+    const conflicts: string[] = []
     for (const segment of newSegments) {
       const a = nodeById.get(segment.from)?.position
       const b = nodeById.get(segment.to)?.position
@@ -204,8 +205,9 @@ describe('s2 建筑接驳路网：硬口径断言', () => {
       )[0]
       const endBuilding = served && distance(served.position, b!) <= 30 ? served.id : undefined
       const crossed = buildingsCrossedBySegment(a!, b!, campus.buildings, endBuilding)
-      expect(crossed.map((building) => building.id)).toEqual([])
+      conflicts.push(...crossed.map((building) => `${segment.id}: ${building.id}`))
     }
+    expect(conflicts).toEqual([])
   })
 
   it('16 条 direct 行：起点节点到目标楼有可达路径节点（≤30m）', () => {

@@ -21,9 +21,11 @@
 
 ---
 
-## 当前工程基线（天平校区数据包 `packs/usts-tianping/`）
+## 当前工程基线（石湖校区数据包 `packs/usts-tianping/`）
 
-默认校区空间数据以 [`ZDaneel/usts-navigation-graph`](https://github.com/ZDaneel/usts-navigation-graph) 的点位与连通关系为基准，融合 OpenStreetMap 在 `31.251704, 120.572537` 周边的实测建筑轮廓与校内分层样板数据：
+历史目录名与 ID `usts-tianping` 暂保留，仅为兼容旧编辑器存档、链接与部署路径；实际校区为石湖。当前坐标为历史示意场景坐标，未完成与 WGS84 的地理配准，不用于 GPS 或实测距离。
+
+默认校区空间数据以 [`ZDaneel/usts-navigation-graph`](https://github.com/ZDaneel/usts-navigation-graph) 的点位与连通关系为基准，融合 OpenStreetMap 在 `31.251704, 120.572537` 周边的公开建筑轮廓与校内分层样板数据：
 
 - **室外要素与日夜 3D 场景**：**88** 栋克制石材白模建筑（按真实楼层比例生成水平窗带与基座，支持深色模式下夜间暖光透窗与地形光照同步切换）、**7** 个功能分区、**2** 处主水系、**5** 片运动场地、**63** 个包内 POI（含室内店面派生共 **65** 个运行时点位）。
 - **可寻路路网**：**27** 条编辑道路中心线，自动切分生成 **207** 个路网拓扑节点与 **210** 条可寻路道路段（含宽度、路面材质、步行/骑行/车行权限、单双向与速度属性）。
@@ -122,6 +124,12 @@ node --experimental-strip-types packages/campus-cli/src/main.ts bundle packs/ust
 ```
 
 ---
+
+## 石湖地图的二维模式
+
+打开 `demo.html?view=2d`。两种地图使用同一份模型和室外路网；二维支持搜索、选点、缩放、折线与分步预览。若三维无法获取 WebGL，将自动降级到二维。估算路网仅服务浏览与路线预览：既不表示实时定位，也不保证房间门口可达。[来源、校区标识和精度说明](docs/audit/shihu-reference.md)。
+
+`npm run build && npm run verify:shihu` 可验证移动端与 WebGL 降级；默认需要 Playwright Chromium（`npx playwright install chromium`），也可以通过 `CAMPUS_CHROME_EXECUTABLE` 指定本机浏览器。
 
 ## 交互式编辑器与导航契约
 

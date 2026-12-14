@@ -111,7 +111,7 @@ Vite + TypeScript + Three.js（3D）+ Canvas/SVG 或 MapLibre（2D），共享�
 {
   "schema": "campus-pack/2",
   "id": "usts-tianping",
-  "name": "苏州科技大学 · 天平校区",
+  "name": "苏州科技大学 · 石湖校区",
   "crs": "local-meters",          // 原点 + 单位，或 wgs84
   "origin": { "lat": 31.29, "lng": 120.55, "rotation": 0 },
   "bounds": { "min": [-520, -410], "max": [520, 470] },

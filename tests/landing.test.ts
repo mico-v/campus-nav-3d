@@ -94,7 +94,8 @@ describe('计划报告', () => {
 
 describe('原型入口', () => {
   it('保留 3D 地图入口，回站点的出口改由站点导航统一提供', () => {
-    expect(demo).toContain('/src/main.ts')
+    expect(demo).toContain('/src/map-entry.ts')
+    expect(read('src/map-entry.ts')).toContain("import('./main')")
     // 地图页不再挂「← 项目首页」孤立出口；三入口并列在站点导航里（见 tests/ui-nav.test.ts）
     expect(demo).not.toContain('back-home')
   })

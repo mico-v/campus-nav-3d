@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="CampusNav 3D 的 3D 校园导航原型：室外三维校园、可寻路路网与建筑信息浏览。" />
+    <meta name="description" content="苏州科技大学石湖校区地图：搜索建筑和教室、规划步行路线，浏览二维或三维校园。" />
     <meta name="theme-color" content="#f7f9fa" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
-    <title>3D 校园导航原型 · CampusNav 3D</title>
+    <title>石湖校区导航 · CampusNav</title>
     <script>
       // 首屏前跑：① 原生壳（?shell=1）里只承载地图，隐藏站点导航；
       // ② 回放深浅主题，避免样式表加载后才切主题造成的闪白（docs/design-overview-v2.md §6.4）。
@@ -26,7 +26,7 @@
   </head>
   <body>
     <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/map-entry.ts"></script>
     <script type="module" src="/src/deeplink/boot.ts"></script>
   </body>
 </html>

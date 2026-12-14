@@ -60,7 +60,7 @@ fun CampusNavApp(onFinish: () -> Unit) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var pageCanGoBack by remember { mutableStateOf(false) }
     var isOffline by remember { mutableStateOf(false) }
-    var pageTitle by remember { mutableStateOf("天平校区 3D 校园导航") }
+    var pageTitle by remember { mutableStateOf("石湖校区 3D 校园导航") }
     val darkTheme = isSystemInDarkTheme()
     val themeTokens = rememberShellThemeTokens(darkTheme)
 

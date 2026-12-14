@@ -43,7 +43,7 @@ describe('pack 读写：GET 合并 / PUT 拆分', () => {
     await rm(dir, { recursive: true, force: true })
   })
 
-  it('GET 合并 meta 与几何，含 crs/origin/bounds 和 88 栋建筑', async () => {
+  it('GET 合并 meta 与几何，含 crs/bounds 和 88 栋建筑，石湖示意包不提供未配准 origin', async () => {
     const data = await loadPackCampusData(packPath, campusPath)
     const meta = JSON.parse(await readFile(packPath, 'utf8'))
     const geometry = JSON.parse(await readFile(campusPath, 'utf8'))
@@ -74,7 +74,7 @@ describe('pack 读写：GET 合并 / PUT 拆分', () => {
     expect(pack.name).toBe('Renamed Campus')
     expect(pack.bounds).toEqual({ min: [-1535, -765], max: [-1435, -715] })
     expect(pack.crs).toBe('local-meters')
-    expect(pack.origin).toBeTruthy()
+    expect(pack.origin).toBeUndefined()
     for (const key of ['zones', 'buildings', 'roads', 'waters', 'fields', 'trees', 'pois', 'roadNetwork']) {
       expect(key in pack).toBe(false)
     }

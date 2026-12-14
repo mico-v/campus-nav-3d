@@ -101,7 +101,7 @@ export function createRouteOverlay(scene: THREE.Scene): RouteOverlay {
   }
 }
 
-export function mountNavigationUi(host: HTMLElement, handlers: NavigationUiHandlers): NavigationUi {
+export function mountNavigationUi(host: HTMLElement, handlers: NavigationUiHandlers, options: { schematic?: boolean } = {}): NavigationUi {
   host.innerHTML = `
     <section class="card nav-card" aria-label="路线导航">
       <div class="section-head"><h2>路线导航</h2><span class="muted" id="nav-hint">选起点 → 选终点</span></div>
@@ -244,8 +244,9 @@ export function mountNavigationUi(host: HTMLElement, handlers: NavigationUiHandl
     summaryEl.innerHTML = `
       <p class="nav-mode-now">当前模式：${escapeHtml(formatted.mode)}</p>
       ${state.via.length ? `<p class="nav-via-count" data-via-count="${state.via.length}">途经 ${state.via.length} 站</p>` : ''}
-      <div class="nav-metrics"><span><strong>${formatted.distance}</strong><small>距离</small></span><span><strong>${formatted.duration}</strong><small>预计用时</small></span></div>
-      <p class="nav-stops"><span>途经节点</span>${escapeHtml(formatted.stops)}</p>`
+      ${options.schematic ? '' : `<div class="nav-metrics"><span><strong>${formatted.distance}</strong><small>估算距离</small></span><span><strong>${formatted.duration}</strong><small>估算用时</small></span></div>`}
+      <p class="nav-route-caveat">示意路线，仅到建筑附近，出入口以现场为准。${options.schematic ? ' 未配准，不显示距离与用时。' : ''}</p>
+      <p class="nav-stops"><span>路线节点</span>${escapeHtml(formatted.stops)}</p>`
   }
 
   const addViaRow = (selected?: number): void => {

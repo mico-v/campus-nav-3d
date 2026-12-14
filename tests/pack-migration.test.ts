@@ -16,7 +16,7 @@ const legacy = readJson('tests/fixtures/legacy-campus.json') as Record<string, u
 const meta = readJson('packs/usts-tianping/pack.json')
 const packData = readJson('packs/usts-tianping/campus.json') as {
   zones: Array<{ polygon: number[][]; category?: string; center?: number[]; size?: number[]; color?: string }>
-  buildings: Array<{ id: string; footprint: number[][]; position: number[]; size: number[]; color?: string; zoneId?: string; category?: string }>
+  buildings: Array<{ id: string; footprint: number[][]; position: number[]; size: number[]; color?: string; zoneId?: string; category?: string; footprintSource?: string }>
   roads: unknown[]
   waters: unknown[]
   fields: unknown[]
@@ -68,6 +68,11 @@ describe('M1-S3 数据迁入 packs/usts-tianping', () => {
       const [x, z] = source.position
       const [width, depth] = source.size
       expect(building.position).toEqual(source.position)
+      if (building.footprintSource) {
+        expect(building.footprintSource).toMatch(/^https:\/\/www\.openstreetmap\.org\/way\/\d+$/)
+        expect(building.footprint.length).toBeGreaterThanOrEqual(3)
+        return
+      }
       expect(building.size).toEqual(source.size)
       if (!source.footprint) {
         expect(building.footprint).toEqual([
