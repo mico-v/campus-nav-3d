@@ -62,6 +62,7 @@ export interface Building {
   floors?: Array<Partial<CampusFloor> & { level: number }>
   /** 公共服务设施列表；旧 pack 缺失时由 UI 层回落。 */
   facilities?: string[]
+  indoorSource?: 'draft'
   entrance?: BuildingEntrance
 }
 

@@ -7,6 +7,7 @@
  * 2. 所有房间多边形顶点均严格落在对应建筑真实 `footprint` 内部且互不重叠，通过 `collectIndoorValidationErrors` 零错误校验。
  * 3. 当用户或编辑器在 `packs/` 中已为某栋楼手工保存了更多自定义楼层时，优先保留用户编辑结果。
  */
+import { addClassroomDraft, campusNames } from './shihu'
 import type { Building, CampusData } from './campusData'
 import type { CampusPortal, CampusRoom, Point } from '../../packages/campus-schema/src/index'
 import type { FloorConnector } from './pack-schema'
@@ -338,6 +339,11 @@ export const M5A_DEMO_CONNECTORS: FloorConnector[] = [
   { id: 'c4-stairs-east-0-1', kind: 'stairs', from: { building: 'place-03', level: 0 }, to: { building: 'place-03', level: 1 }, position: [240, 179] },
   { id: 'c4-stairs-east-1-2', kind: 'stairs', from: { building: 'place-03', level: 1 }, to: { building: 'place-03', level: 2 }, position: [240, 179] },
   { id: 'c4-stairs-east-2-3', kind: 'stairs', from: { building: 'place-03', level: 2 }, to: { building: 'place-03', level: 3 }, position: [240, 179] },
+  ...[0, 1, 2].map((level): FloorConnector => ({
+    id: 'c6-stairs-west-' + level, kind: 'stairs', from: { building: 'place-33', level },
+    to: { building: 'place-33', level: level+1 }, position: [91,380],
+  })),
+  { id: 'c4-stairs-west-2-3', kind: 'stairs', from: { building: 'place-03', level: 2 }, to: { building: 'place-03', level: 3 }, position: [98, 179] },
   { id: 'c4-stairs-west-0-1', kind: 'stairs', from: { building: 'place-03', level: 0 }, to: { building: 'place-03', level: 1 }, position: [98, 179] },
   { id: 'c4-stairs-west-1-2', kind: 'stairs', from: { building: 'place-03', level: 1 }, to: { building: 'place-03', level: 2 }, position: [98, 179] },
   { id: 'c4-lift-mid-0-2', kind: 'elevator', from: { building: 'place-03', level: 0 }, to: { building: 'place-03', level: 2 }, position: [174, 179] },
@@ -379,6 +385,12 @@ export function applyDemoIndoorShowcase(data: CampusData): void {
       }
     }
 
+    if (data.name?.includes('石湖')) {
+      const alias = campusNames[building.id]
+      if (alias) building.aliases = [...new Set([...(building.aliases ?? []), alias])]
+      addClassroomDraft(building)
+      if (building.id === 'place-33' && building.indoorSource === 'draft') activeDemoBuildingIds.add(building.id)
+    }
     const demo = M5A_DEMO_BUILDING_FIELDS[building.id]
     if (!demo) continue
     if (!building.floors?.length && demo.floors) {
@@ -391,6 +403,7 @@ export function applyDemoIndoorShowcase(data: CampusData): void {
           floor.portals = floor.portals.map((p) => ({ ...p, at: [p.at[0], p.at[1]] as Point }) as CampusPortal)
         }
       }
+      building.indoorSource = 'draft'
       building.floors = cloned
       activeDemoBuildingIds.add(building.id)
     }

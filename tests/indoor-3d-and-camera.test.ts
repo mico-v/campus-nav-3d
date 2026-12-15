@@ -54,13 +54,13 @@ vi.mock('three', async (importOriginal) => {
   }
 })
 
-describe('7 栋多楼层 3D 室内样板数据集与几何合法性', () => {
+describe('8 栋多楼层 3D 室内样板数据集与几何合法性', () => {
   const data = createDefaultCampusData()
 
-  it('7 栋核心样板建筑均具备多层室内房间与竖向连接，且全量室内拓扑校验 0 错误', () => {
+  it('8 栋核心样板建筑均具备多层室内房间与竖向连接，且全量室内拓扑校验 0 错误', () => {
     const indoorBuildings = data.buildings.filter((b) => (b.floors?.length ?? 0) > 0)
     const ids = indoorBuildings.map((b) => b.id).sort()
-    expect(ids).toEqual(['place-03', 'place-04', 'place-05', 'place-07', 'place-14', 'place-32', 'place-40'])
+    expect(ids).toEqual(['place-03', 'place-04', 'place-05', 'place-07', 'place-14', 'place-32', 'place-33', 'place-40'])
 
     const totalFloors = indoorBuildings.reduce((sum, b) => sum + (b.floors?.length ?? 0), 0)
     const totalRooms = indoorBuildings.reduce(
@@ -232,7 +232,7 @@ describe('studev 风格归一化检索、3D 姿态罗盘球与室内样板 UI', 
     const showcaseHost = document.createElement('div')
     const c4Idx = data.buildings.findIndex((b) => b.id === 'place-03')
     renderIndoorShowcase(data, c4Idx, 2, showcaseHost)
-    expect(showcaseHost.querySelectorAll('.showcase-chip')).toHaveLength(7)
+    expect(showcaseHost.querySelectorAll('.showcase-chip')).toHaveLength(8)
     expect(showcaseHost.querySelector('.showcase-chip.is-active')?.textContent).toContain('C4教学楼')
 
     const detailHost = document.createElement('div')

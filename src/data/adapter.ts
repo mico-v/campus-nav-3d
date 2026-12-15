@@ -55,6 +55,7 @@ function buildStaticPack(source?: MapDataset): CampusPack {
       ...(building.info !== undefined ? { info: building.info } : {}),
       ...(building.floors !== undefined ? { floors: building.floors } : {}),
       ...(building.facilities !== undefined ? { facilities: building.facilities } : {}),
+      ...(building.indoorSource ? { indoorSource: building.indoorSource } : {}),
       ...(building.entrance !== undefined ? { entrance: building.entrance } : {}),
     })),
     roads: data.roads.map((road) => ({
@@ -139,6 +140,7 @@ export function toCampusData(pack: CampusPack): CanonicalCampusData {
       info: (b as unknown as Building).info,
       floors: (b as unknown as Building).floors,
       facilities: (b as unknown as Building).facilities,
+      indoorSource: (b as unknown as Building).indoorSource,
       entrance: (b as unknown as Building).entrance,
     })),
     roads: (pack.roads ?? []).map((r) => ({
