@@ -2039,3 +2039,8 @@ button.map-label {
   border: 1px solid var(--outline); border-radius: 12px; color: inherit;
   background: var(--surface-2); font-weight: 700; text-decoration: none;
 }
+
+.walk-controls { display:grid; grid-template-columns:44px 1fr 44px; gap:4px; margin-top:7px; }
+.walk-controls button { min-height:44px; font-size:13px; border-radius:12px; color:var(--ink); background:var(--panel-bg); border:1px solid var(--outline); cursor:pointer; }
+.walk-controls button:disabled { opacity:.45; cursor:default; }
+.map-source { display:block; margin:5px 8px; color:var(--ink-2); font-size:11px; }

@@ -53,3 +53,16 @@
 可直接交给 Codex：
 
 > 先阅读 `docs/development-roadmap.md`，从 P0 开始：给石湖地图写一份可重复的坐标与路网审计，明确哪些图层是真实参考、哪些仍是示意。优先核对校门和东/西片区连接，不编造坐标、不碰课表或 AR，也不部署。跑完现有测试，把第一段实际需要现场测的点列出来。
+
+## 石湖分支阶段进度（2026-12-15）
+
+本轮按负责人要求增加明确标注的室内推测图。预览与现场验收分开，正式室外结果仍停在建筑附近。资料、误差、通行边界和反馈格式见[公开资料复核](audit/shihu-reference.md)。
+
+| 范围 | 实现和验收入口 |
+| --- | --- |
+| 坐标与室外路线 | 35 个 OSM 对照点，保留旧坐标。步行路段支持投影接入。用二号门到 C4、教学2楼到教学3楼、途经 C5 三条路线回归 |
+| 外观 | C4、C5、C6、图书馆使用独立外形，保留编辑器原图。四栋楼和两座门按相机距离加载 GLB 细节。浏览 `demo.html?view=3d&building=place-03` |
+| 手机步行 | `demo.html?view=2d&from=place-02&to=place-03&q=C4-302`。切换步骤、复制链接、修改路线和添加途经点。切换视图保留步行步骤 |
+| 室内 | 共八栋室内样板。C4、C5、C6 可从室外结果进入推测预览，检查各层楼梯、走廊、教室门边。三维示例 `demo.html?view=3d&building=place-03&level=2&draftRoom=c4-302` |
+
+验收使用 `npm run build`、`npm test`、`npm run validate:pack`、`npm run verify:shihu`。指定本地 Chromium 时设置 `CAMPUS_CHROME_EXECUTABLE`，指定截图目录时设置 `CAMPUS_SCREENSHOTS`。只验证软件行为，后续仍需在手机真机测试帧率、实走两片区路线、复核楼门与每层门牌。

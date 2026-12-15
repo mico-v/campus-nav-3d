@@ -116,3 +116,46 @@ body:has(.flat-app) { margin: 0; overflow: hidden; }
 }
 
 .flat-search button small { display: block; color: var(--muted); font-size: 11px; }
+
+.quick-places, .draft-floors, .room-list, .guide-actions { display:flex; gap:6px; flex-wrap:wrap; margin:7px 0; }
+.quick-places { flex-wrap:nowrap; overflow:auto; scrollbar-width:none; }
+.flat-app :is(.quick-places,.draft-floors,.room-list,.guide-actions) button, #flat-extra select {
+  border:1px solid var(--outline); border-radius:10px; background:var(--panel); padding:6px 10px;
+  white-space:nowrap; min-height:38px; font-size:13px;
+}
+.quick-places button:first-child, .flat-app .draft-floors button[aria-pressed=true], .flat-app #indoor {
+  background:var(--accent); color:var(--accent-ink);
+}
+#flat-extra { margin:6px 0 10px 34px; color:var(--muted); font-size:13px; }
+#flat-extra summary { cursor:pointer; }
+#flat-extra select { width:100%; margin-top:4px; }
+.flat-panel.guiding .flat-sheet-body > :is(label,.flat-search,.quick-places,#flat-place,.flat-plan) { display:none; }
+.flat-panel.guiding #flat-summary { padding-top:2px; margin-top:2px; border:none; }
+.flat-trip > div { margin-right:auto; }
+.flat-trip h2 { font-size:15px; }
+.step-controls { display:grid; grid-template-columns:44px 1fr 44px; align-items:center; margin-top:9px; gap:8px; }
+.step-controls button { border:none; border-radius:14px; min-height:44px; color:var(--accent-ink); background:var(--accent); font-size:21px; }
+.step-controls button:disabled { opacity:.45; }
+#current-step { text-align:center; }
+#current-step small { font-size:12px; color:var(--muted); display:block; }
+#current-step strong { font-size:16px; }
+#progress { width:100%; accent-color:var(--route); height:6px; }
+.guide-actions { justify-content:center; margin-block:4px; }
+.walked { stroke:var(--muted); stroke-width:5; }
+#draft { padding:10px; border-radius:14px; background:var(--subtle); margin-top:8px; font-size:13px; }
+#draft svg { width:100%; background:var(--panel); border-radius:10px; }
+#draft polygon { fill:var(--zone); stroke:var(--muted); stroke-width:.4; }
+#draft polygon.target-room { fill:var(--academic); stroke:var(--route); stroke-width:1; }
+#draft text { fill:var(--ink); text-anchor:middle; font-size:5px; }
+#draft p { margin:4px 0; }
+#draft .flat-primary { margin-top:6px; min-height:37px; }
+.draft-title { display:flex; justify-content:space-between; }
+.flat-steps button { min-height:42px; padding-inline:8px; }
+@media (max-width:680px) {
+  .flat-sheet-head { touch-action:none; position:relative; cursor:ns-resize; padding-top:12px; }
+  .flat-sheet-head::before { content:''; height:4px; width:42px; background:var(--outline); border-radius:4px; position:absolute; top:5px; left:calc(50% - 21px); }
+  .flat-sheet-head p { display:none; }
+  .flat-panel.expanded { max-height:72dvh; }
+  .flat-panel.guiding:has(#draft:not([hidden])) { max-height:60dvh; }
+}
+.flat-trees { fill:var(--accent); opacity:.23; pointer-events:none; }

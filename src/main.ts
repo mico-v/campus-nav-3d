@@ -23,6 +23,7 @@ import { mountWebglFallback, probeWebgl } from './ui/webgl-fallback'
 import { siteNavHtml } from './ui/site-nav'
 import { parseDeepLink, type DeepLinkState } from './deeplink/index'
 import { mountIndoorLevels, normalizeIndoorLevel } from './ui/indoor-levels'
+import { walkingGuide } from './navigation/guide'
 import { isNavigationMode, planRouteWithVia, resolveBuildingIndex } from './navigation/route'
 import type { NavigationMode } from './navigation/types'
 import { createRouteOverlay, mountNavigationUi, navigationPickEntity, type NavigationRouteState } from './ui/navigation-ui'
@@ -62,6 +63,7 @@ app.innerHTML = `
   <aside class="sidebar" id="sidebar" data-drawer="peek" aria-label="地图面板">
     <button type="button" class="drawer-handle" id="drawer-handle" aria-label="收起或展开面板"><span></span></button>
     <div id="navigation-ui"></div>
+    <a class="map-source" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">建筑轮廓 © OpenStreetMap 贡献者 · 示意图</a>
     <section class="card showcase-card" aria-label="3D 室内样板导览">
       <div class="section-head"><h2>室内 3D 样板</h2><span class="muted">一键剖切楼层</span></div>
       <div class="showcase-grid" id="indoor-showcase"></div>
@@ -107,6 +109,9 @@ const data = await loadLiveCampusOrFallback(toCampusData(pack))
 function resolveDeepLink(href: string): DeepLinkState | null {
   const url = new URL(href, window.location.origin)
   // Presentation-only query flags must not invalidate the strict route parser.
+  url.searchParams.delete('via')
+  url.searchParams.delete('step')
+  url.searchParams.delete('draftRoom')
   url.searchParams.delete('view')
   url.searchParams.delete('shell')
   const isEntry = /\.html$/.test(url.pathname)
@@ -291,6 +296,11 @@ const cameraHud = mountCameraHud(cameraHudHost, {
 let scaleKey = ''
 function updateScaleBar(): void {
   if (!scaleBarEl || !scaleLabelEl) return
+  if (!pack.origin) {
+    scaleLabelEl.textContent = '示意图 · 未配准'
+    scaleBarEl.style.display = 'none'
+    return
+  }
   const height = campus.renderer.domElement.clientHeight || window.innerHeight
   const distance = campus.camera.position.distanceTo(campus.controls.target)
   const bar = chooseScaleBar(metersPerPixel(distance, campus.camera.fov, height))
@@ -307,7 +317,8 @@ const requestedMode = deepLink?.mode
 const initialMode: NavigationMode = isNavigationMode(requestedMode) ? requestedMode : 'pedestrian'
 const routeState: NavigationRouteState = {
   origin: resolveBuildingIndex(data, deepLink?.from),
-  via: [],
+  via: new URL(location.href).searchParams.getAll('via').slice(0,5)
+    .map(id => resolveBuildingIndex(data,id)).filter((i): i is number => i !== null),
   destination: resolveBuildingIndex(data, deepLink?.to),
   summary: null,
   error: null,
@@ -330,10 +341,22 @@ function applyRoute(animateCamera = false): void {
     destinationIndex: routeState.destination,
     mode: routeState.mode,
   })
+  if (animateCamera) {
+    const url = new URL(location.href)
+    if (url.searchParams.get('to') !== data.buildings[routeState.destination].id) url.searchParams.delete('q')
+    url.searchParams.set('from',data.buildings[routeState.origin].id)
+    url.searchParams.set('to',data.buildings[routeState.destination].id)
+    url.searchParams.delete('via')
+    for (const i of routeState.via) url.searchParams.append('via',data.buildings[i].id)
+    url.searchParams.set('mode',routeState.mode)
+    url.searchParams.delete('step')
+    history.replaceState(null,'',url)
+  }
   routeState.summary = result.route
   routeState.error = result.error
   routeOverlay.setRoute(result.route)
   navUi.update(data, routeState)
+  if (result.route && routeState.mode === 'pedestrian') mountWalkingSteps(result.route)
   const bounds = routeOverlay.bounds()
   if (bounds) {
     if (indoorLevel !== null) {
@@ -360,6 +383,9 @@ const navUi = mountNavigationUi($<HTMLElement>('#navigation-ui'), {
     applyRoute(true)
   },
   onClear: () => {
+    const url = new URL(location.href)
+    for (const key of ['from','to','via','step','mode']) url.searchParams.delete(key)
+    history.replaceState(null,'',url)
     routeState.origin = null
     routeState.via = []
     routeState.destination = null
@@ -375,6 +401,8 @@ function updateFlatLink(): void {
     if (index !== null && data.buildings[index]) url.searchParams.set(key, data.buildings[index].id)
     else url.searchParams.delete(key)
   }
+  url.searchParams.delete('via')
+  for (const i of routeState.via) url.searchParams.append('via',data.buildings[i].id)
   flatLink.href = url.href
 }
 updateFlatLink()
@@ -382,7 +410,36 @@ flatLink.addEventListener('click', updateFlatLink)
 const navSummaryEl = app.querySelector<HTMLElement>('#nav-summary')
 if (navSummaryEl) app.appendChild(navSummaryEl)
 navUi.update(data, routeState)
-if (routeState.origin !== null && routeState.destination !== null) applyRoute()
+function mountWalkingSteps(route: NonNullable<NavigationRouteState['summary']>): void {
+  if (!navSummaryEl) return
+  const steps = walkingGuide(route,data.buildings,data.name.includes('石湖'))
+  if (!steps.length) return
+  const controls = document.createElement('div')
+  controls.className = 'walk-controls'
+  controls.innerHTML = '<button aria-label="上一步">←</button><button title="返回全览"></button><button aria-label="下一步">→</button>'
+  const [prev,center,next] = controls.querySelectorAll('button')
+  const saved = Number(new URL(location.href).searchParams.get('step') ?? -1)
+  let index = Number.isInteger(saved) && steps[saved] ? saved : -1
+  function update(focus: boolean): void {
+    prev.disabled = index < 0
+    next.disabled = index === steps.length-1
+    center.textContent = index === -1 ? '手动预览 · 共 '+steps.length+' 步' : (index+1)+' / '+steps.length+' · '+steps[index].text
+    const url = new URL(location.href)
+    if (index === -1) url.searchParams.delete('step')
+    else url.searchParams.set('step',String(index))
+    history.replaceState(null,'',url)
+    if (!focus) return
+    const bounds = routeOverlay.bounds()
+    if (index !== -1) campus.focusBounds(steps[index].at,160,{ animate:true })
+    else if (bounds) campus.focusBounds(bounds.center,bounds.size,{ animate:true })
+    requestRender()
+  }
+  prev.onclick = () => { index--; update(true) }
+  next.onclick = () => { index++; update(true) }
+  center.onclick = () => { index = -1; update(true) }
+  update(false)
+  navSummaryEl.append(controls)
+}
 if (import.meta.env.DEV) {
   ;(window as Window & { __m5bRouteOverlay?: () => number }).__m5bRouteOverlay = () => campus.scene.getObjectByName('m5b-route-overlay')?.children.length ?? -1
 }
@@ -427,6 +484,7 @@ campus.setDisplayOptions({ ...view.layers, showEditorAids: false })
 campus.setDataAndSelection(data, initialSelection?.kind === 'building' ? initialSelection.index : 0)
 campus.resize()
 campus.setOverviewCamera()
+
 if (deepLinkBuildingIndex >= 0 && routeState.origin === null && routeState.destination === null) {
   if (indoorLevel !== null) {
     campus.setIndoorView(deepLinkBuildingIndex, indoorLevel, null, { animate: false, focus: true })
@@ -622,6 +680,12 @@ function syncUi(): void {
     : null
   renderEntityList(data, panelSelection, entityList, search.value, activeFilter)
   renderDetails(data, panelSelection, details, indoorLevel)
+  if (indoorBuilding?.indoorSource === 'draft') {
+    const note = document.createElement('p')
+    note.className = 'detail-meta'
+    note.textContent = '推测室内布局 · 楼层、门牌及设施待核验'
+    details.prepend(note)
+  }
 
   const sel = view.selected
   if (indoorBuilding && sel) {
@@ -902,12 +966,22 @@ window.addEventListener('keydown', (event) => {
 // 与 ?building=&level= 共用上面的 parseDeepLink 结果，两者互不覆盖。
 // 遗留锁（PR #29）：?q= 的既有读法与「填入 + 派发 input」这一条保持不变。
 const initialQuery = new URLSearchParams(window.location.search).get('q')?.trim()
-if (initialQuery && !deepLink?.q) {
+if (routeState.origin !== null && routeState.destination !== null) applyRoute()
+if (routeState.summary || routeState.error) {
+  search.value = initialQuery ?? ''
+} else if (initialQuery && !deepLink?.q) {
   search.value = initialQuery
   search.dispatchEvent(new Event('input'))
-}
-if (deepLink?.q) {
+} else if (deepLink?.q) {
   search.value = deepLink.q
   search.dispatchEvent(new Event('input'))
 }
 syncIndoorUrl()
+
+const previewRoom = new URL(location.href).searchParams.get('draftRoom')
+if (previewRoom && deepLinkBuildingIndex >= 0 && indoorLevel !== null && !routeState.summary) {
+  const b = data.buildings[deepLinkBuildingIndex]
+  if (b.indoorSource === 'draft' && b.floors?.find(f => f.level === indoorLevel)?.rooms?.some(r => r.id === previewRoom)) {
+    enterBuildingFloor(deepLinkBuildingIndex,indoorLevel,previewRoom)
+  }
+}

@@ -3,7 +3,10 @@ import { createDataSource, toCampusData } from './data/adapter'
 import { loadLiveCampusOrFallback } from './data/liveCampus'
 import type { Building } from './data/campusData'
 import { planRouteWithVia, resolveBuildingIndex, type RouteSummary } from './navigation/route'
-import { guideSteps, type GuidePoint } from './navigation/guide'
+import { indoorDraft } from './navigation/indoor-route'
+import { draftPanel } from './ui/indoor-preview'
+import { campusNames, exterior, pointOnly } from './data/shihu'
+import { walkingGuide, type GuidePoint, type GuideStep } from './navigation/guide'
 import { escapeHtml, searchEntities } from './ui/panel'
 
 type SearchResult = ReturnType<typeof searchEntities>[number]
@@ -50,9 +53,12 @@ app.innerHTML = `
       <g class="flat-zone">${data.zones.filter((z) => z.footprint?.length).map((z) => `<polygon points="${coords(z.footprint!)}" />`).join('')}</g>
       <g class="flat-water">${data.waters.filter((w) => w.footprint?.length).map((w) => `<polygon points="${coords(w.footprint!)}" />`).join('')}</g>
       <g class="flat-field">${data.fields.filter((f) => f.footprint?.length).map((f) => `<polygon points="${coords(f.footprint!)}" />`).join('')}</g>
+      <g class="flat-trees">${data.trees.map(t => `<circle cx="${t[0]}" cy="${t[1]}" r="3.2"/>`).join('')}</g>
       <g class="flat-roads">${data.roads.filter((r) => r.kind !== 'canal').map((r) => `<polyline points="${coords(r.points)}" />`).join('')}</g>
-      <g class="flat-buildings">${data.buildings.map((b, i) => {
+      <g class="flat-buildings">${data.buildings.map((original, i) => {
+        const b = exterior(original)
         const [x, z] = b.position
+        if (pointOnly(b)) return `<g data-place="${i}"><title>${esc(b.name)} · 位置待核</title><circle cx="${x}" cy="${z}" r="4"/></g>`
         const shape = b.footprint && b.footprint.length >= 3
           ? `<polygon points="${coords(b.footprint)}" />`
           : `<rect x="${round(x - 7)}" y="${round(z - 7)}" width="14" height="14" />`
@@ -72,10 +78,12 @@ app.innerHTML = `
       ${switchedFrom3D ? '<p class="flat-note" role="status">当前设备未能启动三维地图，已切换到二维。</p>' : ''}
       <label class="flat-label" for="flat-search">找建筑、教室或地标</label>
       <div class="flat-search"><input id="flat-search" type="search" autocomplete="off" enterkeyhint="search" placeholder="例如：二号门、C4-302"><ul id="flat-results" aria-label="搜索结果" hidden></ul></div>
+      <div class="quick-places">${['二号门','学知楼','学思楼','学行楼','图书馆','食堂','宿舍'].map(name => `<button type="button">${name}</button>`).join('')}</div>
       <div id="flat-place" class="flat-place" hidden></div>
       <form id="flat-plan" class="flat-plan">
         <p class="flat-section"><span>步行路线</span><button type="button" id="flat-swap" aria-label="互换起点与终点">交换 ⇄</button></p>
         <label class="flat-stop"><span class="flat-dot"></span><span>起点</span><select id="flat-from" aria-label="起点"><option value="">选择起点</option></select></label>
+        <details id="flat-extra"><summary>添加途经点</summary><div id="flat-vias"></div></details>
         <label class="flat-stop"><span class="flat-dot flat-dot--to"></span><span>终点</span><select id="flat-to" aria-label="终点"><option value="">选择终点</option></select></label>
         <button type="submit" class="flat-primary">规划步行路线</button>
       </form>
@@ -102,6 +110,15 @@ let targetDetail = ''
 let targetQuery = ''
 let route: RouteSummary | null = null
 let step = -1
+let steps: GuideStep[] = []
+let legs: ReturnType<typeof indoorDraft> = []
+const stage = q<HTMLElement>('.flat-stage')
+const panel = q<HTMLElement>('.flat-panel')
+const head = q<HTMLElement>('.flat-sheet-head')
+const overview = (): void => {
+  if (route) flyTo(fit(route.geometry, 240))
+}
+
 let animation = 0
 const setBox = (next: Box): void => {
   if (animation) { cancelAnimationFrame(animation); animation = 0 }
@@ -111,6 +128,15 @@ const setBox = (next: Box): void => {
   svg.style.setProperty('--flat-label-size', `${round(scale * 13)}px`)
   svg.style.setProperty('--flat-label-halo', `${round(scale * 2.5)}px`)
   svg.style.setProperty('--flat-pin-size', `${round(scale * 6)}px`)
+  const occupied: Array<[number,number,number]> = []
+  for (const label of svg.querySelectorAll<SVGTextElement>('.flat-labels text')) {
+    const x = Number(label.getAttribute('x'))/scale
+    const z = Number(label.getAttribute('y'))/scale
+    const w = (label.textContent?.length ?? 4)*6.5
+    const collision = occupied.some(([a,b,r]) => Math.abs(x-a) < w+r+6 && Math.abs(z-b) < 20)
+    label.style.visibility = collision ? 'hidden' : 'visible'
+    if (!collision) occupied.push([x,z,w])
+  }
   svg.style.setProperty('--flat-step-size', `${round(scale * 9)}px`)
 }
 const flyTo = (next: Box): void => {
@@ -145,8 +171,16 @@ const setSelection = (index: number | null, detail = '', level?: number): void =
   svg.querySelectorAll('[data-place]').forEach((g) => g.classList.toggle('is-active', g.getAttribute('data-place') === String(index)))
   place.hidden = !building
   if (!building) { place.replaceChildren(); return }
-  const floor = level === undefined ? undefined : building.floors?.find((f) => f.level === level)
-  place.innerHTML = `<div><strong>${esc(detail || building.name)}</strong>${detail ? `<p>${esc(building.name)}${floor?.name ? ` · ${esc(floor.name)}` : ''} · 室内样板，门点未核验</p>` : ''}</div><div class="flat-place-actions"><button type="button" data-end="from">设为起点</button><button type="button" data-end="to">去这里</button></div>`
+  const floor = building.floors?.find((f) => f.level === level) ?? building.floors?.find(f => f.level === 0)
+  const alias = campusNames[building.id]
+  place.innerHTML = `<div><strong>${esc(detail || building.name)}${alias ? ' · '+alias : ''}</strong>
+    <p>${detail ? esc(building.name)+' · ' : ''}${building.indoorSource === 'draft' ? '推测室内布局 · 门点未核验' : floor ? '楼层资料 · 待核验' : pointOnly(building) ? '仅为估计点位 · 楼址待核' : '室外地点'}</p></div>
+    <div class="flat-place-actions"><button type="button" data-end="from">设为起点</button><button type="button" data-end="to">去这里</button></div>
+    ${floor ? `<div class="draft-floors">${building.floors!.map(f => `<button type="button" data-level="${f.level}" aria-pressed="${floor.level === f.level}">${esc(f.name || String(f.level + 1)+'F')}</button>`).join('')}</div>
+    <div class="room-list">${(floor.rooms ?? []).map(r => `<button type="button" data-room="${esc(r.id)}" data-at="${floor.level}">${esc(r.name)}</button>`).join('')}</div>` : ''}`
+  if (!summary.hidden) editTrip()
+  else showPanel(true)
+  body.scrollTop = 0
   setBox(fit(building.footprint?.length ? building.footprint : [building.position], 270))
 }
 const ordered = data.buildings.map((building, index) => ({ building, index }))
@@ -154,10 +188,20 @@ const ordered = data.buildings.map((building, index) => ({ building, index }))
 const opts = ordered.map(({ building, index }) => `<option value="${index}">${esc(building.name)}</option>`).join('')
 from.insertAdjacentHTML('beforeend', opts)
 to.insertAdjacentHTML('beforeend', opts)
+const viaFields = Array.from({ length: 5 }, (_,i) => {
+  const field = document.createElement('select')
+  field.setAttribute('aria-label','途经点 '+(i+1))
+  field.innerHTML = '<option value="">途经点 '+(i+1)+'（可选）</option>'+opts
+  q('#flat-vias').append(field)
+  return field
+})
+function viaIndexes(): number[] {
+  return viaFields.filter(f => f.value !== '').map(f => Number(f.value))
+}
 const selection = (value: string): number | null => value === '' ? null : Number(value)
 const setEnd = (field: HTMLSelectElement, index: number, detail = ''): void => {
   field.value = String(index)
-  if (field === to) { targetDetail = detail; targetQuery = detail ? search.value.trim() || detail : '' }
+  if (field === to) { targetDetail = detail; targetQuery = detail ? detail.split(' ')[0] : '' }
 }
 const shareState = (): void => {
   const url = new URL(location.href)
@@ -167,9 +211,14 @@ const shareState = (): void => {
     if (index !== null && data.buildings[index]) url.searchParams.set(key, data.buildings[index].id)
     else url.searchParams.delete(key)
   }
+  url.searchParams.delete('building')
+  url.searchParams.delete('level')
+  url.searchParams.delete('draftRoom')
   url.searchParams.delete('mode')
+  url.searchParams.delete('step')
+  url.searchParams.delete('via')
+  for (const i of viaIndexes()) url.searchParams.append('via',data.buildings[i].id)
   if (targetQuery) url.searchParams.set('q', targetQuery)
-  else if (search.value.trim()) url.searchParams.set('q', search.value.trim())
   else url.searchParams.delete('q')
   history.replaceState(null, '', url)
   q<HTMLAnchorElement>('#flat-3d').href = encodeHref('3d')
@@ -204,8 +253,24 @@ function isIndoorPoi(building: Building, id: string): boolean {
 }
 function routeMarkers(): void {
   if (!route) { overlay.replaceChildren(); return }
-  const active = guideSteps(route)[step]?.at
-  overlay.innerHTML = `<polyline class="flat-route-halo" points="${coords(route.geometry)}" /><polyline class="flat-route-line" points="${coords(route.geometry)}" />${route.stops.filter((item) => item.role !== 'via').map((item) => `<circle class="flat-pin flat-pin--${item.role}" cx="${round(item.position[0])}" cy="${round(item.position[1])}" r="11" />`).join('')}${active ? `<circle class="flat-active-step" cx="${round(active[0])}" cy="${round(active[1])}" r="17" />` : ''}`
+  const active = steps[step]?.at
+  const progress = active ? route.geometry.indexOf(active) : -1
+  const arrows = route.geometry.slice(1).map(([x,z],i) => {
+    if (i < progress) return ''
+    const [a,b] = route!.geometry[i]
+    if (Math.hypot(x-a,z-b) < 56) return ''
+    const angle = Math.atan2(z-b,x-a)*180/Math.PI
+    return `<path d="M-6 -6 L1 0 L-6 6" transform="translate(${(x+a)/2} ${(z+b)/2}) rotate(${angle})" fill="none" stroke="var(--panel)" stroke-width="2.5" stroke-linecap="round"/>`
+  }).join('')
+  overlay.innerHTML = `<polyline class="flat-route-halo" points="${coords(route.geometry)}" /><polyline class="flat-route-line" points="${coords(route.geometry)}" />${progress > 0 ? `<polyline class="walked" points="${coords(route.geometry.slice(0,progress+1))}"/>` : ''}${arrows}${route.stops.filter((item) => item.role !== 'via').map((item) => `<circle class="flat-pin flat-pin--${item.role}" cx="${round(item.position[0])}" cy="${round(item.position[1])}" r="11" />`).join('')}${active ? `<circle class="flat-active-step" cx="${round(active[0])}" cy="${round(active[1])}" r="17" />` : ''}`
+}
+function editTrip(): void {
+  panel.classList.remove('guiding')
+  route = null
+  routeMarkers()
+  summary.hidden = true
+  showPanel(true)
+  body.scrollTop = 0
 }
 function renderRoute(focus = true): void {
   route = null
@@ -213,24 +278,79 @@ function renderRoute(focus = true): void {
   const a = selection(from.value), b = selection(to.value)
   shareState()
   if (a === null || b === null) {
+    panel.classList.remove('guiding')
     summary.hidden = true; summary.replaceChildren(); routeMarkers(); return
   }
-  const result = planRouteWithVia(data, { originIndex: a, destinationIndex: b, via: [], mode: 'pedestrian' })
+  const result = planRouteWithVia(data, { originIndex: a, destinationIndex: b, via: viaIndexes(), mode: 'pedestrian' })
+  panel.classList.toggle('guiding',Boolean(result.route))
   summary.hidden = false
+  body.scrollTop = 0
   if (!result.route) {
-    summary.innerHTML = `<p class="flat-note">${esc(result.error?.message ?? '没有可用的步行路线')}</p>`
+    summary.innerHTML = `<p role="alert" class="flat-note">${esc(result.error?.message ?? '没有可用的步行路线')}</p>`
+    summary.scrollIntoView({block: 'nearest'})
     routeMarkers(); return
   }
   route = result.route
-  const steps = guideSteps(route)
+  steps = walkingGuide(route,data.buildings,data.name.includes('石湖'))
+  legs = indoorDraft(data,data.buildings[b],targetDetail)
   summary.innerHTML = `
-    <div class="flat-trip"><div><p>步行路线 · 示意</p><h2>${esc(data.buildings[a].name)} → ${esc(data.buildings[b].name)}</h2></div><button type="button" id="flat-share">复制路线</button></div>
+    <div class="flat-trip"><div><p>步行示意${viaIndexes().map(i=>' · 经'+esc(data.buildings[i].name)).join('')}</p><h2>${esc(data.buildings[a].name)} → ${esc(data.buildings[b].name)}</h2></div><button type="button" id="edit-trip">修改</button><button type="button" id="flat-share">复制路线</button></div>
+    <section class="outdoor-card">
+    <div class="step-controls"><button type="button" id="prev-guide" aria-label="上一步">←</button><div id="current-step"></div><button type="button" id="next-guide" aria-label="下一步">→</button></div>
+    <progress id="progress" max="${steps.length}" value="0"></progress>
+    <div class="guide-actions"><button id="overview" type="button">路线全览</button>${legs.length ? '<button id="indoor" type="button">预览推测室内路线</button>' : ''}</div>
+    </section>
+    <section id="draft" hidden></section>
     <p class="flat-note">${targetDetail ? `<strong>${esc(targetDetail)}</strong>的室内门点未核验，路线仅到建筑附近。` : '路线只到建筑附近，不保证对应实际出入口。旧路网未配准，不显示实测距离或到达时间。'}</p>
     <details class="flat-steps" open><summary>路线预览 · 手动选择步骤</summary><ol>${steps.map((item, i) => `<li><button type="button" data-step="${i}">${esc(item.text)}</button></li>`).join('')}</ol></details>`
-  routeMarkers()
+  moveStep(-1)
   if (focus) flyTo(fit(route.geometry, 240))
 }
 
+function moveStep(i: number): void {
+  if (!route || i < -1 || i >= steps.length) return
+  step = i
+  const current = steps[step]
+  const url = new URL(location.href)
+  if (current) url.searchParams.set('step',String(i))
+  else url.searchParams.delete('step')
+  history.replaceState(null,'',url)
+  q<HTMLAnchorElement>('#flat-3d').href = encodeHref('3d')
+  q('#current-step').innerHTML = current
+    ? `<small>手动预览 · ${i+1} / ${steps.length}</small><strong>${esc(current.text)}</strong>`
+    : `<small>共 ${steps.length} 步 · 无需定位</small><strong>点击右侧箭头开始预览</strong>`
+  q<HTMLButtonElement>('#prev-guide').disabled = i < 0
+  q<HTMLButtonElement>('#next-guide').disabled = i === steps.length-1
+  q<HTMLProgressElement>('#progress').value = i+1
+  summary.querySelectorAll('[data-step]').forEach((item,index) => {
+    if (index === step) item.setAttribute('aria-current','step')
+    else item.removeAttribute('aria-current')
+  })
+  body.scrollTop = 0
+  const dest = data.buildings[Number(to.value)]
+  if (current) flyTo(fit([current.at,steps[i+1]?.at ?? dest.position],240))
+  else overview()
+  routeMarkers()
+}
+function showFloor(index: number): void {
+  const host = q<HTMLElement>('#draft')
+  host.hidden = !legs[index]
+  q<HTMLElement>('.outdoor-card').hidden = !host.hidden
+  if (!host.hidden) {
+    const building = data.buildings[Number(to.value)]
+    host.innerHTML = draftPanel(building,legs,targetDetail,index)
+    flyTo(fit([building.position],280))
+  }
+  else overview()
+  body.scrollTop = 0
+}
+q('.quick-places').addEventListener('click', e => {
+  const btn = (e.target as HTMLElement).closest('button')
+  if (!btn) return
+  search.value = btn.textContent ?? ''
+  renderSearch()
+  if (items.length === 1) selectResult(items[0])
+})
 search.addEventListener('input', renderSearch)
 search.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') results.hidden = true
@@ -243,6 +363,17 @@ results.addEventListener('click', (event) => {
   if (item) selectResult(item)
 })
 place.addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest('button')
+  if (selectedIndex !== null && btn?.dataset.level) {
+    setSelection(selectedIndex,'',Number(btn.dataset.level))
+    return
+  }
+  if (selectedIndex !== null && btn?.dataset.room) {
+    const name = btn.textContent ?? ''
+    search.value = name
+    setSelection(selectedIndex,name,Number(btn.dataset.at))
+    return
+  }
   const mode = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-end]')?.dataset.end
   if (!mode || selectedIndex === null) return
   setEnd(mode === 'from' ? from : to, selectedIndex, selectedDetail)
@@ -260,6 +391,8 @@ from.addEventListener('change', () => { if (route || !summary.hidden) renderRout
 to.addEventListener('change', () => { targetDetail = ''; targetQuery = ''; if (route || !summary.hidden) renderRoute() })
 q('#flat-swap').addEventListener('click', () => {
   ;[from.value, to.value] = [to.value, from.value]
+  const values = viaFields.map(f=>f.value).filter(Boolean).reverse()
+  viaFields.forEach((f,i) => { f.value = values[i] ?? '' })
   targetDetail = ''; targetQuery = ''
   if (from.value !== '' && to.value !== '') renderRoute()
 })
@@ -271,16 +404,38 @@ summary.addEventListener('click', async (event) => {
     catch { button.textContent = '请复制地址栏链接' }
     return
   }
-  if (button.dataset.step === undefined) return
-  step = Number(button.dataset.step)
-  const point = guideSteps(route)[step]?.at
-  if (!point) return
-  summary.querySelectorAll('[data-step]').forEach((item) => item.removeAttribute('aria-current'))
-  button.setAttribute('aria-current', 'step')
-  flyTo(fit([point], 230))
-  routeMarkers()
+  if (button.id === 'edit-trip') return editTrip()
+  if (button.id === 'indoor') return showFloor(0)
+  if (button.dataset.floorStep !== undefined) return showFloor(Number(button.dataset.floorStep))
+  if (button.id === 'prev-guide') return moveStep(step-1)
+  if (button.id === 'next-guide') return moveStep(step+1)
+  if (button.id === 'overview') return moveStep(-1)
+  if (button.dataset.step !== undefined) {
+    showFloor(-1)
+    moveStep(Number(button.dataset.step))
+  }
 })
-collapse.addEventListener('click', () => showPanel(body.hasAttribute('hidden')))
+let dragStart: number | undefined
+head.addEventListener('pointerdown', e => {
+  if ((e.target as HTMLElement).closest('button')) return
+  dragStart = e.clientY
+  head.setPointerCapture(e.pointerId)
+})
+head.addEventListener('pointercancel', () => { dragStart = undefined })
+head.addEventListener('pointerup', e => {
+  if (dragStart === undefined) return
+  const dy = e.clientY - dragStart
+  dragStart = undefined
+  if (Math.abs(dy)<24) return
+  const full = panel.classList.contains('expanded')
+  panel.classList.toggle('expanded', dy < 0 && !body.hidden)
+  showPanel(dy < 0 || full)
+})
+collapse.addEventListener('click', () => {
+  panel.classList.remove('expanded')
+  showPanel(Boolean(body.hidden))
+})
+new ResizeObserver(() => setBox(box)).observe(stage)
 window.addEventListener('resize', () => setBox(box), { passive: true })
 q('#flat-zoom-in').addEventListener('click', () => zoom(0.77))
 q('#flat-zoom-out').addEventListener('click', () => zoom(1.3))
@@ -358,6 +513,13 @@ svg.addEventListener('keydown', (event) => {
   if (event.key === '+' || event.key === '=') zoom(0.77)
   if (event.key === '-') zoom(1.3)
 })
+address.searchParams.getAll('via').slice(0,viaFields.length).forEach((key,i) => {
+  const via = resolveBuildingIndex(data,key)
+  if (via !== null) {
+    viaFields[i].value = String(via)
+    q<HTMLDetailsElement>('#flat-extra').open = true
+  }
+})
 const initialFrom = resolveBuildingIndex(data, address.searchParams.get('from'))
 const initialTo = resolveBuildingIndex(data, address.searchParams.get('to'))
 const initialQuery = address.searchParams.get('q')
@@ -372,3 +534,8 @@ if (initialQuery) {
 if (initialFrom !== null) setEnd(from, initialFrom)
 if (initialTo !== null) setEnd(to, initialTo, initialTo === selectedIndex ? selectedDetail : '')
 if (initialFrom !== null && initialTo !== null) renderRoute()
+
+if (route && address.searchParams.has('step')) {
+  const saved = Number(address.searchParams.get('step'))
+  if (Number.isInteger(saved)) moveStep(saved)
+}

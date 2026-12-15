@@ -82,6 +82,23 @@ export function createRouteOverlay(scene: THREE.Scene): RouteOverlay {
       outline.renderOrder = 3
       line.renderOrder = 4
       group.add(outline, line)
+      // Fixed-width WebGL lines are too thin on high-DPI phones. Use a
+      // separate ribbon per road segment to avoid smoothing across corners.
+      const ribbon: number[] = []
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i-1], b = points[i]
+        const normal = new THREE.Vector3(b.z-a.z,0,a.x-b.x).normalize().multiplyScalar(2)
+        const left = a.clone().add(normal), right = a.clone().sub(normal)
+        const farLeft = b.clone().add(normal), farRight = b.clone().sub(normal)
+        for (const p of [left,right,farRight,farRight,farLeft,left]) ribbon.push(p.x,p.y,p.z)
+      }
+      const strip = new THREE.BufferGeometry()
+      strip.setAttribute('position',new THREE.Float32BufferAttribute(ribbon,3))
+      const road = new THREE.Mesh(strip,new THREE.MeshBasicMaterial({
+        color: '#2866df', side: THREE.DoubleSide, depthTest: false, depthWrite: false,
+      }))
+      road.renderOrder = 4.5
+      group.add(road)
       for (const stop of route.stops) {
         const color = stop.role === 'origin' ? '#22c55e' : stop.role === 'destination' ? '#ef4444' : '#f43f5e'
         const ring = new THREE.Mesh(
@@ -246,7 +263,7 @@ export function mountNavigationUi(host: HTMLElement, handlers: NavigationUiHandl
       ${state.via.length ? `<p class="nav-via-count" data-via-count="${state.via.length}">途经 ${state.via.length} 站</p>` : ''}
       ${options.schematic ? '' : `<div class="nav-metrics"><span><strong>${formatted.distance}</strong><small>估算距离</small></span><span><strong>${formatted.duration}</strong><small>估算用时</small></span></div>`}
       <p class="nav-route-caveat">示意路线，仅到建筑附近，出入口以现场为准。${options.schematic ? ' 未配准，不显示距离与用时。' : ''}</p>
-      <p class="nav-stops"><span>路线节点</span>${escapeHtml(formatted.stops)}</p>`
+      <p class="nav-stops"><span>路线节点</span>${escapeHtml(options.schematic ? summary.stops.filter(s => s.role !== 'via' || state.via.length).map(s => s.name).join(' → ') : formatted.stops)}</p>`
   }
 
   const addViaRow = (selected?: number): void => {
