@@ -1,3 +1,4 @@
+import { isLibraryPlan, libraryNote } from './data/libraryPlan'
 import './style.css'
 import './ui/mobile-map.css'
 import './ui/site-nav.css'
@@ -731,7 +732,14 @@ function syncUi(): void {
   if (indoorBuilding?.indoorSource === 'draft') {
     const note = document.createElement('p')
     note.className = 'detail-meta'
-    note.textContent = '推测室内布局 · 楼层、门牌及设施待核验'
+    note.textContent = isLibraryPlan(indoorBuilding) ? libraryNote : '推测室内布局 · 楼层、门牌及设施待核验'
+    if (isLibraryPlan(indoorBuilding)) {
+      const link = document.createElement('a')
+      link.className = 'detail-route-link'
+      link.href = './structure.html?floor=' + ((indoorLevel ?? 0) + 1)
+      link.textContent = '查看图书馆 11 层分解模型'
+      details.prepend(link)
+    }
     details.prepend(note)
   }
 
@@ -779,7 +787,7 @@ function syncUi(): void {
   placeContext.textContent = [
     room && indoorBuilding?.name,
     activeFloor?.name,
-    indoorBuilding?.indoorSource === 'draft' ? (room ? '示意待核验' : '室内示意 · 待核验') : detailTitle.textContent,
+    isLibraryPlan(indoorBuilding) ? '馆内导览图 · 示意' : indoorBuilding?.indoorSource === 'draft' ? (room ? '示意待核验' : '室内示意 · 待核验') : detailTitle.textContent,
   ].filter(Boolean).join(' · ')
   enter.hidden = !indoorBuilding?.floors?.length || indoorLevel !== null
   restore.hidden = !view.selected || !detailCard.hidden

@@ -1169,6 +1169,8 @@ html[data-shell='1'] .wf-link {
 
 .indoor-level-buttons {
   flex: 0 0 auto;
+  min-width: 0;
+  position: relative;
   display: flex;
   gap: 4px;
   overflow-x: auto;

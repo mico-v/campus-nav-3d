@@ -24,6 +24,7 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        structure: resolve(__dirname, 'structure.html'),
         demo: resolve(__dirname, 'demo.html'),
         plan: resolve(__dirname, 'plan.html'),
         editor: resolve(__dirname, 'editor.html'),

@@ -7,6 +7,7 @@
  * 2. 所有房间多边形顶点均严格落在对应建筑真实 `footprint` 内部且互不重叠，通过 `collectIndoorValidationErrors` 零错误校验。
  * 3. 当用户或编辑器在 `packs/` 中已为某栋楼手工保存了更多自定义楼层时，优先保留用户编辑结果。
  */
+import { applyLibraryPlan } from './libraryPlan'
 import { addClassroomDraft, campusNames } from './shihu'
 import type { Building, CampusData } from './campusData'
 import type { CampusPortal, CampusRoom, Point } from '../../packages/campus-schema/src/index'
@@ -20,73 +21,6 @@ const rect = (x1: number, z1: number, x2: number, z2: number): Point[] => [
 ]
 
 export const M5A_DEMO_BUILDING_FIELDS: Record<string, Partial<Building>> = {
-  'place-05': {
-    info: '图书馆：五层现代化中心馆舍，集总借阅大厅、自然科学与人文阅览区、数字研讨间及静音自习大厅于一体。',
-    floors: [
-      {
-        level: -1,
-        name: 'B1',
-        height: 4.2,
-        rooms: [
-          { id: 'lib-b1-stack', name: '地下密集书库', aliases: ['密集书库'], kind: 'study', polygon: rect(1032, 235, 1082, 316) },
-          { id: 'lib-b1-study', name: '地下夜读自习区', aliases: ['夜读区', '通宵自习室'], kind: 'study', polygon: rect(1088, 262, 1142, 355) },
-          { id: 'lib-b1-equip', name: '设备与编目中心', kind: 'office', polygon: rect(1132, 336, 1200, 378) },
-        ],
-        portals: [{ id: 'lib-b1-west-exit', kind: 'exit', at: [1030, 275] }],
-      },
-      {
-        level: 0,
-        name: '1F',
-        height: 4.8,
-        rooms: [
-          { id: 'lib-1f-lobby', name: '总咨询与借还大厅', aliases: ['总服务台', '借书处'], kind: 'service', polygon: rect(1088, 262, 1142, 355) },
-          { id: 'lib-1f-lecture', name: '第一学术报告厅', aliases: ['图书馆报告厅', '讲座厅'], kind: 'classroom', polygon: rect(1032, 235, 1082, 316) },
-          { id: 'lib-1f-return', name: '24h 自助借还室', aliases: ['自助还书'], kind: 'service', polygon: rect(1062, 204, 1122, 252) },
-          { id: 'lib-1f-cafe', name: '书香轻食水吧', aliases: ['图书馆水吧'], kind: 'dining', polygon: rect(1132, 336, 1200, 378) },
-        ],
-        portals: [
-          { id: 'lib-south-main', kind: 'entrance', at: [1088, 358] },
-          { id: 'lib-north-gate', kind: 'entrance', at: [1092, 202] },
-          { id: 'lib-east-lake-door', kind: 'door', at: [1195, 360] },
-        ],
-      },
-      {
-        level: 1,
-        name: '2F',
-        height: 4.4,
-        rooms: [
-          { id: 'lib-2f-sci-a', name: '自然科学第一借阅室', aliases: ['理科阅览室', '计算机图书区'], kind: 'study', polygon: rect(1032, 235, 1082, 316) },
-          { id: 'lib-2f-sci-b', name: '工程技术借阅大厅', aliases: ['工科借阅室'], kind: 'study', polygon: rect(1088, 262, 1142, 355) },
-          { id: 'lib-2f-periodical', name: '现刊与外文期刊室', aliases: ['期刊室'], kind: 'study', polygon: rect(1062, 204, 1122, 252) },
-          { id: 'lib-2f-lounge', name: '临湖阳光朗读区', aliases: ['朗读区'], kind: 'study', polygon: rect(1132, 336, 1200, 378) },
-        ],
-      },
-      {
-        level: 2,
-        name: '3F',
-        height: 4.4,
-        rooms: [
-          { id: 'lib-3f-hum', name: '人文社科借阅大厅', aliases: ['文科阅览室', '文学历史区'], kind: 'study', polygon: rect(1088, 262, 1142, 355) },
-          { id: 'lib-3f-seminar-a', name: '小组研讨间 A 区', aliases: ['研讨室A', '预约研讨间'], kind: 'study', polygon: rect(1062, 204, 1122, 252) },
-          { id: 'lib-3f-archive', name: '江南文化特藏室', aliases: ['古籍特藏'], kind: 'study', polygon: rect(1032, 235, 1082, 316) },
-          { id: 'lib-3f-digital', name: '数字多媒体阅览室', aliases: ['电子阅览室'], kind: 'lab', polygon: rect(1132, 336, 1200, 378) },
-        ],
-      },
-      {
-        level: 3,
-        name: '4F',
-        height: 4.4,
-        rooms: [
-          { id: 'lib-4f-quiet-west', name: '西翼静音自习室', aliases: ['静音自习区'], kind: 'study', polygon: rect(1032, 235, 1082, 316) },
-          { id: 'lib-4f-kaoyan', name: '考研备考自习大厅', aliases: ['考研自习室', '四楼自习室'], kind: 'study', polygon: rect(1088, 262, 1142, 355) },
-          { id: 'lib-4f-east-study', name: '东翼临湖自习区', aliases: ['临湖自习室'], kind: 'study', polygon: rect(1132, 336, 1200, 378) },
-        ],
-      },
-    ],
-    facilities: ['总借阅台', '静音自习区', '电子阅览室', '预约研讨间', '双无障碍电梯'],
-    entrance: { level: 0, name: '南广场主入口', position: [1088, 358] },
-  },
-
   'place-03': {
     info: 'C4 教学楼：核心公共教学楼，一层为大型阶梯教室，二至三层为智慧多媒体教室，四层为计算机实验机房。',
     floors: [
@@ -327,14 +261,6 @@ const CANTEEN_SUPPLEMENTAL_ROOMS: Record<number, CampusRoom[]> = {
 }
 
 export const M5A_DEMO_CONNECTORS: FloorConnector[] = [
-  // 图书馆 B1 <-> 1F <-> 2F <-> 3F <-> 4F
-  { id: 'lib-lift-west-b1-0', kind: 'elevator', from: { building: 'place-05', level: -1 }, to: { building: 'place-05', level: 0 }, position: [1085, 258] },
-  { id: 'lib-lift-west-0-1', kind: 'elevator', from: { building: 'place-05', level: 0 }, to: { building: 'place-05', level: 1 }, position: [1085, 258] },
-  { id: 'lib-lift-west-1-2', kind: 'elevator', from: { building: 'place-05', level: 1 }, to: { building: 'place-05', level: 2 }, position: [1085, 258] },
-  { id: 'lib-lift-west-2-3', kind: 'elevator', from: { building: 'place-05', level: 2 }, to: { building: 'place-05', level: 3 }, position: [1085, 258] },
-  { id: 'lib-stairs-main-0-1', kind: 'stairs', from: { building: 'place-05', level: 0 }, to: { building: 'place-05', level: 1 }, position: [1128, 360] },
-  { id: 'lib-stairs-main-1-2', kind: 'stairs', from: { building: 'place-05', level: 1 }, to: { building: 'place-05', level: 2 }, position: [1128, 360] },
-  { id: 'lib-stairs-main-2-3', kind: 'stairs', from: { building: 'place-05', level: 2 }, to: { building: 'place-05', level: 3 }, position: [1128, 360] },
   // C4 教学楼 1F <-> 2F <-> 3F <-> 4F
   { id: 'c4-stairs-east-0-1', kind: 'stairs', from: { building: 'place-03', level: 0 }, to: { building: 'place-03', level: 1 }, position: [240, 179] },
   { id: 'c4-stairs-east-1-2', kind: 'stairs', from: { building: 'place-03', level: 1 }, to: { building: 'place-03', level: 2 }, position: [240, 179] },
@@ -388,6 +314,7 @@ export function applyDemoIndoorShowcase(data: CampusData): void {
     if (data.name?.includes('石湖')) {
       const alias = campusNames[building.id]
       if (alias) building.aliases = [...new Set([...(building.aliases ?? []), alias])]
+      applyLibraryPlan(building)
       addClassroomDraft(building)
       if (building.id === 'place-33' && building.indoorSource === 'draft') activeDemoBuildingIds.add(building.id)
     }

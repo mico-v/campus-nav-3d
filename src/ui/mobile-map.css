@@ -111,3 +111,13 @@
   .detail-card .indoor-levels { flex: 1 1 50%; }
   .detail-card:not(.expanded):has(.indoor-levels:not([hidden])) .dc-head { min-width: 0; flex: 1 1 50%; }
 }
+
+@media (min-width: 960px) {
+  .indoor-levels-inner:has(.indoor-level-btn:nth-child(7)) .indoor-level-buttons { flex-shrink: 1; }
+  .indoor-levels-inner:has(.indoor-level-btn:nth-child(7)) .indoor-levels-caption,
+  .indoor-levels-inner:has(.indoor-level-btn:nth-child(7)) .indoor-room-list { display: none; }
+  .indoor-levels-inner:has(.indoor-level-btn:nth-child(7)) .room-picker {
+    display: grid; position: relative; white-space: nowrap; color: var(--primary);
+  }
+  .room-picker select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+}

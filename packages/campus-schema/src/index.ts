@@ -135,6 +135,8 @@ export interface CampusRoom {
 }
 
 export interface CampusFloor {
+  /** Voids in this slab. A courtyard repeats across floors, a double-height room omits only the upper slab. */
+  openings?: Point[][]
   level: number
   name: string
   footprint?: Point[]
@@ -636,6 +638,10 @@ function checkFloors(collector: Collector, floors: unknown, buildingPath: string
     }
     if (!isNonEmptyString(floor.name)) collector.add(`${path}.name`, 'floor.name', '楼层 name 不能为空')
     if (floor.footprint !== undefined) collector.polygon(floor.footprint, `${path}.footprint`)
+    if (floor.openings !== undefined) {
+      if (!Array.isArray(floor.openings)) collector.add(`${path}.openings`, 'floor.openings', '楼板开口必须是多边形数组')
+      else floor.openings.forEach((ring, i) => collector.polygon(ring, `${path}.openings[${i}]`, { required: true }))
+    }
     if (floor.height !== undefined && (!isFiniteNumber(floor.height) || floor.height <= 0)) {
       collector.add(`${path}.height`, 'floor.height', '楼层 height 必须大于 0')
     }

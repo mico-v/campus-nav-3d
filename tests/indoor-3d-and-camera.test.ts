@@ -57,7 +57,7 @@ vi.mock('three', async (importOriginal) => {
 describe('8 栋多楼层 3D 室内样板数据集与几何合法性', () => {
   const data = createDefaultCampusData()
 
-  it('8 栋核心样板建筑均具备多层室内房间与竖向连接，且全量室内拓扑校验 0 错误', () => {
+  it('8 栋核心样板建筑均具备多层室内房间，且全量室内拓扑校验 0 错误', () => {
     const indoorBuildings = data.buildings.filter((b) => (b.floors?.length ?? 0) > 0)
     const ids = indoorBuildings.map((b) => b.id).sort()
     expect(ids).toEqual(['place-03', 'place-04', 'place-05', 'place-07', 'place-14', 'place-32', 'place-33', 'place-40'])
@@ -72,27 +72,30 @@ describe('8 栋多楼层 3D 室内样板数据集与几何合法性', () => {
     expect(collectIndoorValidationErrors(data)).toEqual([])
   })
 
-  it('每层剖切模型均能生成楼板、内缩 3D 房间体块、楼梯/电梯核与门户标记', () => {
+  it('剖切模型根据各层数据生成楼板、房间、竖向交通和门户标记', () => {
     const libIdx = data.buildings.findIndex((b) => b.id === 'place-05')
     expect(libIdx).toBeGreaterThanOrEqual(0)
 
-    const plan = resolveIndoorFloorPlan(data, libIdx, 0, 'lib-1f-lobby')
+    const plan = resolveIndoorFloorPlan(data, libIdx, 0, 'lib-1f-lecture')
     expect(plan).not.toBeNull()
     expect(plan!.floorName).toContain('1F')
     expect(plan!.rooms.length).toBeGreaterThanOrEqual(3)
-    expect(plan!.cores.length).toBeGreaterThanOrEqual(2)
-    expect(plan!.portals.length).toBeGreaterThanOrEqual(1)
+    expect(plan!.cores).toEqual([])
+    expect(plan!.portals).toEqual([])
+    const c4 = resolveIndoorFloorPlan(data, data.buildings.findIndex(b => b.id === 'place-03'), 0)!
+    expect(c4.cores.length).toBeGreaterThan(0)
+    expect(c4.portals.length).toBeGreaterThan(0)
 
     const cutaway = buildIndoorCutaway(plan!, 'light')
     expect(cutaway.roomMeshes).toHaveLength(plan!.rooms.length * 2)
-    const pickedMesh = cutaway.roomMeshes.find((m) => m.userData.roomId === 'lib-1f-lobby' && m.userData.role === 'indoor-room')
+    const pickedMesh = cutaway.roomMeshes.find((m) => m.userData.roomId === 'lib-1f-lecture' && m.userData.role === 'indoor-room')
     expect(pickedMesh).toBeDefined()
     expect(pickedMesh!.userData).toMatchObject({
       kind: 'room',
       buildingIndex: libIdx,
       buildingId: 'place-05',
       level: 0,
-      roomId: 'lib-1f-lobby',
+      roomId: 'lib-1f-lecture',
     })
   })
 
@@ -201,7 +204,7 @@ describe('studev 风格归一化检索、3D 姿态罗盘球与室内样板 UI', 
 
     expect(searchCampus(data, '教二')[0]).toMatchObject({ kind: 'building', id: 'place-04', name: '教学2楼' })
     expect(searchCampus(data, 'C4302')[0]).toMatchObject({ kind: 'room', id: 'c4-302', level: 2 })
-    expect(searchCampus(data, '考研自习').some((h) => h.kind === 'room' && h.id === 'lib-4f-kaoyan')).toBe(true)
+    expect(searchCampus(data, '期刊阅览').some((h) => h.kind === 'room' && h.id === 'lib-4f-periodicals')).toBe(true)
     expect(searchCampus(data, '肯德基').some((h) => h.kind === 'poi' && h.id === 'poi-m1-048' && h.level === 0)).toBe(true)
     expect(searchCampus(data, '肯悦').some((h) => h.kind === 'poi' && h.id === 'poi-m1-049' && h.level === 1)).toBe(true)
   })

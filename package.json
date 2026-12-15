@@ -11,6 +11,8 @@
     "verify:nav": "node scripts/verify-nav.mjs",
     "verify:mobile-map": "node scripts/verify-mobile-map.mjs",
     "verify:shihu": "node scripts/verify-shihu.mjs",
+    "verify:structure": "node scripts/verify-structure.mjs",
+    "export:structure": "node scripts/export-structure.mjs",
     "backup": "node scripts/backup.mjs",
     "preview": "vite preview",
     "start": "node --experimental-strip-types apps/server/src/main.ts",

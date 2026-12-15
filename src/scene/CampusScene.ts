@@ -1,3 +1,4 @@
+import { isLibraryPlan } from '../data/libraryPlan'
 import { exterior, pointOnly } from '../data/shihu'
 import { indoorDraft } from '../navigation/indoor-route'
 import { avenueLamps, configureDetail, updateDetail } from './shihu-detail'
@@ -470,7 +471,7 @@ export class CampusScene {
         this.frameIndoorTarget(
           center,
           plan.elevationY + 0.5,
-          compact ? Math.max(40, span * 1.5)
+          isLibraryPlan(plan.building) ? span * (compact ? 1.35 : 1.1) : compact ? Math.max(40, span * 1.5)
             : Math.min(180, Math.max(40, span * 1.08)),
           plan.principalAngleRad,
           { animate, durationMs: sameFloor ? 520 : 800 },
@@ -500,8 +501,10 @@ export class CampusScene {
     const candA = principalAngleRad + Math.PI / 2
     const candB = principalAngleRad - Math.PI / 2
     const angleDiff = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)))
-    const azimuth = angleDiff(candA, currentAzimuth) <= angleDiff(candB, currentAzimuth) ? candA : candB
-    const pitchRad = (46 * Math.PI) / 180
+    const directory = this.indoorState && isLibraryPlan(this.data.buildings[this.indoorState.buildingIndex])
+    // Match the directory's east-up convention. Camera looks from west to east.
+    const azimuth = directory ? Math.PI : angleDiff(candA, currentAzimuth) <= angleDiff(candB, currentAzimuth) ? candA : candB
+    const pitchRad = ((directory ? 66 : 46) * Math.PI) / 180
     const horiz = Math.cos(pitchRad) * distance
     const vert = Math.sin(pitchRad) * distance
 

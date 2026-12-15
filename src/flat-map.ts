@@ -1,3 +1,4 @@
+import { isLibraryPlan, libraryNote } from './data/libraryPlan'
 import './flat-map.css'
 import { createDataSource, toCampusData } from './data/adapter'
 import { loadLiveCampusOrFallback } from './data/liveCampus'
@@ -174,7 +175,8 @@ const setSelection = (index: number | null, detail = '', level?: number): void =
   const floor = building.floors?.find((f) => f.level === level) ?? building.floors?.find(f => f.level === 0)
   const alias = campusNames[building.id]
   place.innerHTML = `<div><strong>${esc(detail || building.name)}${alias ? ' · '+alias : ''}</strong>
-    <p>${detail ? esc(building.name)+' · ' : ''}${building.indoorSource === 'draft' ? '推测室内布局 · 门点未核验' : floor ? '楼层资料 · 待核验' : pointOnly(building) ? '仅为估计点位 · 楼址待核' : '室外地点'}</p></div>
+    <p>${detail ? esc(building.name)+' · ' : ''}${isLibraryPlan(building) ? libraryNote : building.indoorSource === 'draft' ? '推测室内布局 · 门点未核验' : floor ? '楼层资料 · 待核验' : pointOnly(building) ? '仅为估计点位 · 楼址待核' : '室外地点'}</p></div>
+    ${isLibraryPlan(building) ? `<a href="./structure.html?floor=${(floor?.level ?? 0) + 1}">查看图书馆 11 层分解模型</a>` : ''}
     <div class="flat-place-actions"><button type="button" data-end="from">设为起点</button><button type="button" data-end="to">去这里</button></div>
     ${floor ? `<div class="draft-floors">${building.floors!.map(f => `<button type="button" data-level="${f.level}" aria-pressed="${floor.level === f.level}">${esc(f.name || String(f.level + 1)+'F')}</button>`).join('')}</div>
     <div class="room-list">${(floor.rooms ?? []).map(r => `<button type="button" data-room="${esc(r.id)}" data-at="${floor.level}">${esc(r.name)}</button>`).join('')}</div>` : ''}`

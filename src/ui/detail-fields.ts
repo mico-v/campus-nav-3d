@@ -55,6 +55,7 @@ function formatNumber(value: unknown): string {
 
 function floorSummaryOf(levels: IndoorLevelOption[]): string {
   if (!levels.length) return '无楼层数据'
+  if (levels.length > 6 && levels.every((f,i) => f.level === i && f.label === (i + 1) + 'F')) return '1F–' + levels.length + 'F'
   return levels.map((level) => level.label).join(' · ')
 }
 

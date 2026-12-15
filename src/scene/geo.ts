@@ -25,8 +25,10 @@ export function footprintShape(points: Vec2[], center: Vec2): THREE.Shape {
 }
 
 // 建筑轮廓拉伸，相对 center；世界顶点落在精确的数据 XZ（不镜像），Y 为 0..height。
-export function extrudeFootprint(points: Vec2[], center: Vec2, height: number): THREE.BufferGeometry {
-  const geometry = new THREE.ExtrudeGeometry(footprintShape(points, center), {
+export function extrudeFootprint(points: Vec2[], center: Vec2, height: number, openings: Vec2[][] = []): THREE.BufferGeometry {
+  const shape = footprintShape(points, center)
+  for (const ring of openings) shape.holes.push(new THREE.Path(footprintShape(ring, center).getPoints()))
+  const geometry = new THREE.ExtrudeGeometry(shape, {
     depth: height,
     bevelEnabled: false,
   })

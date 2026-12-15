@@ -14,6 +14,8 @@ import * as THREE from 'three'
 import type { Building, CampusData } from '../data/campusData'
 import type { CampusPortal, CampusRoom } from '../../packages/campus-schema/src/index'
 import { buildingPolygon, pointInWorldPolygon } from './displayRules'
+import { insetOrthogonal, interiorAnchor } from './planGeometry'
+import { isLibraryPlan } from '../data/libraryPlan'
 import { extrudeFootprint, footprintShape, type Vec2 } from './geo'
 import { LAYER, ROOM_PALETTE, SCENE_PALETTE, type SceneThemeMode } from './theme'
 
@@ -50,6 +52,8 @@ export interface ResolvedIndoorFloorPlan {
   elevationY: number
   wallHeight: number
   plate: Vec2[]
+  openings: Vec2[][]
+  lowerSlabs: { plate: Vec2[]; openings: Vec2[][]; y: number }[]
   principalAngleRad: number
   rooms: ResolvedIndoorRoom[]
   cores: ResolvedIndoorCore[]
@@ -226,9 +230,17 @@ export function resolveIndoorFloorPlan(
   const sortedFloors = [...building.floors].sort((a, b) => a.level - b.level)
   const aboveGroundCount = Math.max(1, sortedFloors.filter((f) => f.level >= 0).length)
   const unitFloorHeight = Math.min(4.8, Math.max(3.6, building.height / Math.max(aboveGroundCount, 2)))
+  const lowerSlabs: ResolvedIndoorFloorPlan['lowerSlabs'] = []
+  let nextY: number = LAYER.indoorSlab
+  for (const f of sortedFloors) {
+    if (f.level < 0 || f.level >= level) continue
+    lowerSlabs.push({ plate: f.footprint ?? buildingPolygon(building), openings: f.openings ?? [], y: nextY })
+    nextY += f.height ?? unitFloorHeight
+  }
+  const layered = isLibraryPlan(building) || sortedFloors.some(f => f.openings?.length)
   const elevationY = level < 0
     ? LAYER.indoorSlab - 0.15
-    : LAYER.indoorSlab + level * unitFloorHeight
+    : layered ? nextY : LAYER.indoorSlab + level * unitFloorHeight
   const wallHeight = Math.min(1.55, Math.max(1.15, unitFloorHeight * 0.32))
 
   const rawRooms = (floor.rooms ?? []) as CampusRoom[]
@@ -243,7 +255,7 @@ export function resolveIndoorFloorPlan(
     const poly: Vec2[] = hasPoly
       ? (room.polygon as Vec2[])
       : (synthesized[synthCursor++] ?? plate)
-    const shrunk = shrinkPolygon(poly, 0.95)
+    const shrunk = insetOrthogonal(poly, 0.20) ?? shrinkPolygon(poly, 0.95)
     return {
       id: room.id,
       name: room.name,
@@ -251,7 +263,7 @@ export function resolveIndoorFloorPlan(
       aliases: room.aliases,
       polygon: poly,
       shrunkPolygon: shrunk,
-      center: polygonCentroid2D(shrunk),
+      center: poly.length > 4 ? interiorAnchor(shrunk) : polygonCentroid2D(shrunk),
       spanMeters: polygonSpanMeters(shrunk),
       picked: pickedRoomId === room.id,
     }
@@ -304,6 +316,8 @@ export function resolveIndoorFloorPlan(
     elevationY,
     wallHeight,
     plate,
+    openings: floor.openings ?? [],
+    lowerSlabs: layered ? lowerSlabs : [],
     principalAngleRad: angleRad,
     rooms,
     cores: [...coreMap.values()],
@@ -325,7 +339,15 @@ export function buildIndoorCutaway(
   const pivot = plan.building.position
 
   // 1. Translucent lower stories plinth when viewing upper floors (2F+)
-  if (plan.elevationY > LAYER.indoorSlab + 0.6) {
+  if (plan.lowerSlabs.length) {
+    for (const lower of plan.lowerSlabs) {
+      const slab = new THREE.Mesh(extrudeFootprint(lower.plate, pivot, 0.45, lower.openings),
+        new THREE.MeshStandardMaterial({ color: palette.shellGhost, transparent: true, opacity: 0.52, depthWrite: false }))
+      slab.position.set(pivot[0], lower.y - 0.45, pivot[1])
+      slab.userData = { role: 'indoor-lower-slab' }
+      group.add(slab)
+    }
+  } else if (plan.elevationY > LAYER.indoorSlab + 0.6) {
     const plinthHeight = plan.elevationY - LAYER.building
     const ghostBody = new THREE.Mesh(
       extrudeFootprint(plan.plate, pivot, plinthHeight),
@@ -345,7 +367,7 @@ export function buildIndoorCutaway(
   // 2. Crisp architectural floor slab plate (`plate`)
   const slabThickness = 0.42
   const slabMesh = new THREE.Mesh(
-    extrudeFootprint(plan.plate, pivot, slabThickness),
+    extrudeFootprint(plan.plate, pivot, slabThickness, plan.openings),
     new THREE.MeshStandardMaterial({
       color: palette.slab,
       roughness: 0.92,
@@ -423,7 +445,7 @@ export function buildIndoorCutaway(
 
     // 3b. Hollow 3D perimeter partition walls (0.36m architectural wall thickness)
     const innerFactor = Math.max(0.76, Math.min(0.93, 1 - 0.72 / Math.max(4, room.spanMeters)))
-    const innerPoly = shrinkPolygon(room.shrunkPolygon, innerFactor)
+    const innerPoly = insetOrthogonal(room.shrunkPolygon, 0.36) ?? shrinkPolygon(room.shrunkPolygon, innerFactor)
     const wallOuterShape = footprintShape(room.shrunkPolygon, room.center)
     const wallHoleShape = footprintShape(innerPoly, room.center)
     const holePts = wallHoleShape.getPoints()
@@ -432,8 +454,7 @@ export function buildIndoorCutaway(
       wallOuterShape.holes.push(holePath)
     }
     const wallGeo = new THREE.ExtrudeGeometry(wallOuterShape, { depth: wallHeight, bevelEnabled: false })
-    wallGeo.rotateX(Math.PI / 2)
-    wallGeo.translate(0, wallHeight, 0)
+    wallGeo.rotateX(-Math.PI / 2)
 
     const wallColor = new THREE.Color(baseColor).lerp(
       new THREE.Color(theme === 'dark' ? '#cbd5e1' : '#ffffff'),
