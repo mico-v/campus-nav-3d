@@ -1,3 +1,6 @@
+import { exterior, pointOnly } from '../data/shihu'
+import { indoorDraft } from '../navigation/indoor-route'
+import { avenueLamps, configureDetail, updateDetail } from './shihu-detail'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Building, CampusData } from '../data/campusData'
@@ -427,6 +430,17 @@ export class CampusScene {
 
     this.disposeIndoorCutaway()
     const cutaway = buildIndoorCutaway(plan, this.theme)
+    const room = plan.rooms.find(r => r.id === pickedRoomId)
+    if (room) {
+      const leg = indoorDraft(this.data, plan.building, room.name).find(l => l.level === plan.level)
+      if (leg && leg.points.length >= 2) {
+        const geometry = new THREE.BufferGeometry().setFromPoints(
+          leg.points.map(([x,z]) => new THREE.Vector3(x,plan.elevationY + .38,z)))
+        const preview = new THREE.Line(geometry,new THREE.LineBasicMaterial({ color: '#2267e6', depthTest: false }))
+        preview.renderOrder = 20
+        cutaway.group.add(preview)
+      }
+    }
     this.indoorCutaway = cutaway
     this.indoorGroup.add(cutaway.group)
     this.mountIndoorDomLabels(cutaway)
@@ -821,7 +835,11 @@ export class CampusScene {
     })
     if (this.displayOptions.showBuildings !== false) {
       this.data.buildings.forEach((b, index) => {
-        const mesh = buildBuilding(b, index === this.selectedIndex, this.theme)
+        const display = this.displayOptions.showEditorAids === false && this.data.name?.includes('石湖')
+        if (display && pointOnly(b)) return
+        const model = display ? exterior(b) : b
+        const mesh = buildBuilding(model, index === this.selectedIndex, this.theme)
+        if (display) configureDetail(mesh, b, model !== b)
         this.buildingObjects.set(index, mesh)
         mesh.traverse((child) => {
           child.userData = { ...child.userData, kind: 'building', index }
@@ -845,6 +863,10 @@ export class CampusScene {
       })
       poiGroups.forEach((group, id) => { this.poiObjects.set(id, group); this.campusGroup.add(group) })
       this.labels.push(...labels)
+    }
+    if (this.displayOptions.showPaths !== false && this.displayOptions.showEditorAids === false &&
+      this.data.name?.includes('石湖') && this.data.buildings.some(b => b.id === 'place-02' && b.name === '二号门')) {
+      this.campusGroup.add(avenueLamps(this.theme === 'dark'))
     }
     if (this.displayOptions.showTrees !== false) buildTrees(this.data, this.theme).forEach((o) => this.campusGroup.add(o))
 
@@ -961,7 +983,8 @@ export class CampusScene {
     if (selection.kind === 'building') {
       if (this.indoorState?.buildingIndex === selection.index) return
       const building = this.data.buildings[selection.index]
-      if (building) this.lineHighlight(buildingPolygon(building))
+      if (building && !this.displayOptions.showEditorAids && pointOnly(building)) return
+      if (building) this.lineHighlight(buildingPolygon(this.displayOptions.showEditorAids === false ? exterior(building) : building))
     } else if (selection.kind === 'road') {
       const road = this.data.roads[selection.index]
       if (road) this.lineHighlight(buildRoadOutline(road.points, road.width + 2))
@@ -1315,6 +1338,11 @@ export class CampusScene {
     const started = this.metrics.begin()
     const animating = this.stepAnimations()
     this.controls.update()
+    if (this.displayOptions.showEditorAids === false) {
+      for (const group of this.buildingObjects.values()) {
+        if (group.visible) updateDetail(group,this.camera,() => this.onFrameRequest?.())
+      }
+    }
     this.renderer.render(this.scene, this.camera)
     this.updateLabels()
     const info = this.renderer.info

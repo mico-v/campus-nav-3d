@@ -34,7 +34,7 @@ export default defineConfig({
         // remain small enough to load quickly on the first visit.
         codeSplitting: {
           groups: [
-            { name: 'three-vendor', test: /node_modules[\\/]three[\\/]/ },
+            { name: 'three-vendor', test: /node_modules[\\/]three[\\/](?!.*GLTFLoader)/ },
             { name: 'campus-data', test: /(?:packs|src[\\/]data|packages[\\/]campus-schema)[\\/]/ },
             { name: 'scene', test: /src[\\/]scene[\\/]/ },
           ],

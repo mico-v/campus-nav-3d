@@ -203,15 +203,18 @@ function addEntrance(group: THREE.Group, building: Building, height: number, the
   if (building.category === 'gate' || building.category === 'landscape') return
   const palette = SCENE_PALETTE[theme]
   const points = footprintPoints(building)
-  let entranceEdge: { start: Vec2; end: Vec2; length: number; midpointZ: number } | null = null
-  for (let index = 0; index < points.length; index += 1) {
+  const entry = building.entrance?.position
+  let entranceEdge: { start: Vec2; end: Vec2; length: number; ratio: number; score: number } | null = null
+  for (let index = 0; index < points.length; index++) {
     const start = points[index]
     const end = points[(index + 1) % points.length]
-    const length = Math.hypot(end[0] - start[0], end[1] - start[1])
-    const midpointZ = (start[1] + end[1]) / 2
-    if (length >= 8 && (!entranceEdge || midpointZ > entranceEdge.midpointZ)) {
-      entranceEdge = { start, end, length, midpointZ }
-    }
+    const dx = end[0]-start[0], dz = end[1]-start[1]
+    const length = Math.hypot(dx,dz)
+    if (length < 8) continue
+    const ratio = entry ? Math.min(.8, Math.max(.2,
+      ((entry[0]-start[0])*dx+(entry[1]-start[1])*dz)/(length*length))) : .5
+    const score = entry ? Math.hypot(start[0]+dx*ratio-entry[0],start[1]+dz*ratio-entry[1]) : -(start[1]+end[1])/2
+    if (!entranceEdge || score < entranceEdge.score) entranceEdge = { start, end, length, ratio, score }
   }
   if (!entranceEdge) return
 
@@ -220,8 +223,8 @@ function addEntrance(group: THREE.Group, building: Building, height: number, the
   const dz = end[1] - start[1]
   const rotationY = edgeRotation(dx, dz)
   const normal = outwardNormal(start, end, building.position)
-  const centerX = (start[0] + end[0]) / 2 - building.position[0]
-  const centerZ = (start[1] + end[1]) / 2 - building.position[1]
+  const centerX = start[0] + dx * entranceEdge.ratio - building.position[0]
+  const centerZ = start[1] + dz * entranceEdge.ratio - building.position[1]
   const entranceWidth = Math.min(11, Math.max(5, length * 0.28))
   const glass = mergeBoxes([{
     width: entranceWidth,
@@ -250,6 +253,14 @@ function addEntrance(group: THREE.Group, building: Building, height: number, the
     rotationY,
   }], new THREE.MeshStandardMaterial({ color: palette.trim, roughness: 0.65 }), 'building-canopy')
   if (canopy) group.add(canopy)
+  if (entry) {
+    const steps = mergeBoxes([0,1,2].map(i => ({
+      width: entranceWidth + 3 - i, depth: 3.9 - i, height: .22,
+      x: centerX + normal[0] * (2-i*.5), z: centerZ + normal[1] * (2-i*.5),
+      y: .12 + .22*i, rotationY,
+    })), new THREE.MeshStandardMaterial({color: palette.trim}), 'building-detail')
+    if (steps) group.add(steps)
+  }
 }
 
 function gableRoofGeometry(width: number, depth: number, rise: number): THREE.BufferGeometry {
