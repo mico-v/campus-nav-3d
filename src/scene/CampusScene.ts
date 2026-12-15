@@ -157,6 +157,7 @@ export class CampusScene {
   private baseClickableObjects: THREE.Object3D[] = []
   private buildingLabels: BuildingLabelEntry[] = []
   private indoorLabels: IndoorLabelEntry[] = []
+  private labelObstacle: { x: number; y: number; width: number; height: number } | null = null
   private indoorCutaway: BuiltIndoorCutaway | null = null
   private indoorState: { buildingIndex: number; level: number; pickedRoomId: string | null } | null = null
   private flattenCurrent = 1
@@ -454,11 +455,12 @@ export class CampusScene {
     if (options?.focus !== false) {
       const animate = options?.animate ?? (this.onFrameRequest !== null)
       const pickedRoom = pickedRoomId ? plan.rooms.find((r) => r.id === pickedRoomId) : undefined
+      const compact = this.compactMap
       if (pickedRoom) {
         this.frameIndoorTarget(
           pickedRoom.center,
           plan.elevationY + 0.75,
-          Math.max(24, Math.min(72, pickedRoom.spanMeters * 1.95)),
+          Math.max(24, Math.min(compact ? Infinity : 72, pickedRoom.spanMeters * 1.95)),
           plan.principalAngleRad,
           { animate, durationMs: sameFloor ? 540 : 780 },
         )
@@ -468,7 +470,8 @@ export class CampusScene {
         this.frameIndoorTarget(
           center,
           plan.elevationY + 0.5,
-          Math.min(180, Math.max(40, span * 1.08)),
+          compact ? Math.max(40, span * 1.5)
+            : Math.min(180, Math.max(40, span * 1.08)),
           plan.principalAngleRad,
           { animate, durationMs: sameFloor ? 520 : 800 },
         )
@@ -575,6 +578,13 @@ export class CampusScene {
       btn.className = `map-label indoor-label indoor-${spec.kind}${spec.picked ? ' is-picked' : ''}`
       if (spec.roomKind && btn.dataset) btn.dataset.roomKind = spec.roomKind
       btn.textContent = spec.badge && spec.picked ? `${spec.text} · ${spec.badge}` : spec.text
+      // 窄屏平面上优先显示门牌号，完整房名保留在可访问名称和地点摘要里。
+      const code = spec.kind === 'room' && !spec.picked && this.compactMap
+        ? spec.text.match(/^[A-Za-z]+\d*-\d+\b/)?.[0] : null
+      if (code) {
+        btn.setAttribute('aria-label', spec.text)
+        btn.textContent = code
+      }
       if (spec.kind === 'room' && typeof btn.addEventListener === 'function') {
         btn.addEventListener('click', (ev) => {
           ev.stopPropagation?.()
@@ -1297,10 +1307,27 @@ export class CampusScene {
     this.flyTo(pos, target, { animate: options?.animate, durationMs: options?.durationMs ?? 780 })
   }
 
-  resize(): void {
+  private get compactMap(): boolean {
+    return this.displayOptions.showEditorAids === false && this.host.clientWidth < 960
+  }
+
+  resize(overlay?: HTMLElement): void {
+    this.labelObstacle = null
+    if (overlay) {
+      const map = this.host.getBoundingClientRect()
+      const { left, top, width, height } = overlay.getBoundingClientRect()
+      this.labelObstacle = { x: left - map.left + width / 2, y: top - map.top + height / 2, width, height }
+    }
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight)
-    this.renderer.setSize(w, h)
+    // 地图页的画布由 CSS 填充网格，保留 dvh 换算产生的小数像素。
+    this.renderer.setSize(w, h, this.displayOptions.showEditorAids !== false)
     this.camera.aspect = w / h
+    // 竖屏让短边保留 45° 视野。面板改变画布高度时，建筑与房间的屏幕宽度保持稳定。
+    if (this.displayOptions.showEditorAids === false) {
+      const halfAngle = THREE.MathUtils.degToRad(45 / 2)
+      const aspect = this.compactMap ? Math.min(1, this.camera.aspect) : 1
+      this.camera.fov = Math.min(90, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(halfAngle) / aspect)))
+    }
     this.camera.updateProjectionMatrix()
   }
 
@@ -1376,6 +1403,8 @@ export class CampusScene {
     const metersPerPx = (2 * Math.tan(fovRad / 2) * Math.max(1, distance)) / Math.max(1, h)
     const placed: Array<{ x: number; y: number; width: number; height: number }> = []
 
+    const compact = this.compactMap
+    if (this.labelObstacle) placed.push(this.labelObstacle)
     const tryPlace = (
       el: HTMLElement,
       x: number,
@@ -1385,7 +1414,9 @@ export class CampusScene {
       eligible: boolean,
       forceNoCollide = false,
     ): void => {
-      const inside = x >= -70 && x <= w + 70 && y >= -24 && y <= h + 24
+      const inside = compact
+        ? x >= width / 2 && x <= w - width / 2 && y >= height / 2 && y <= h - height / 2
+        : x >= -70 && x <= w + 70 && y >= -24 && y <= h + 24
       const clashes = !forceNoCollide && placed.some(
         (p) => Math.abs(p.x - x) < (p.width + width) / 2 + 8 && Math.abs(p.y - y) < (p.height + height) / 2 + 6,
       )

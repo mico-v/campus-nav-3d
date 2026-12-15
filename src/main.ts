@@ -1,4 +1,5 @@
 import './style.css'
+import './ui/mobile-map.css'
 import './ui/site-nav.css'
 import { createDataSource, toCampusData } from './data/adapter'
 import { loadLiveCampusOrFallback } from './data/liveCampus'
@@ -40,8 +41,9 @@ if (!webgl.ok) {
   throw new Error(`WebGL unavailable: ${webgl.reason}`)
 }
 
-// 布局按 docs/design-overview-v2.md §6：地图永久占满视区，顶栏 48px，面板浮在图上，
-// 窄屏把面板收成底部抽屉（peek / half / full 三档，默认 peek）。
+// 窄屏给地点摘要和底栏各留一行，地图只占剩余区域。
+const mobileMedia = window.matchMedia('(max-width: 959px)')
+const narrowViewport = (): boolean => mobileMedia.matches
 app.innerHTML = `
   <div class="map-pane">
     <div id="scene"></div>
@@ -61,7 +63,7 @@ app.innerHTML = `
   <div class="camera-hud" id="camera-hud"></div>
   <div class="indoor-levels" id="indoor-levels" hidden></div>
   <aside class="sidebar" id="sidebar" data-drawer="peek" aria-label="地图面板">
-    <button type="button" class="drawer-handle" id="drawer-handle" aria-label="收起或展开面板"><span></span></button>
+    <button type="button" class="drawer-handle" id="drawer-handle" aria-label="地图菜单"><span></span></button>
     <div id="navigation-ui"></div>
     <a class="map-source" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">建筑轮廓 © OpenStreetMap 贡献者 · 示意图</a>
     <section class="card showcase-card" aria-label="3D 室内样板导览">
@@ -81,6 +83,9 @@ app.innerHTML = `
   <aside class="detail-card" id="detail-card" aria-label="地点详情" hidden>
     <div class="dc-head">
       <div class="dc-title"><h3 id="detail-title"></h3><p class="dc-sub" id="detail-subtitle"></p></div>
+      <div class="mobile-place"><strong id="place-name"></strong><small id="place-context"></small></div>
+      <button type="button" class="mobile-action" id="place-enter" hidden>看楼层</button>
+      <button type="button" class="mobile-action" id="place-more" aria-controls="details" aria-expanded="false">详情</button>
       <button type="button" class="dc-close" id="detail-close" aria-label="关闭详情" title="关闭详情">✕</button>
     </div>
     <div class="dc-body" id="details"></div>
@@ -90,6 +95,7 @@ app.innerHTML = `
     <p class="sb-status" id="selection-toast" aria-live="polite">未选择对象</p>
     <div class="sb-legend" aria-label="图例"><div><span class="swatch lake"></span>水域</div><div><span class="swatch sports"></span>场地</div><div><span class="swatch academic"></span>教学建筑</div><div><span class="swatch dorm"></span>生活建筑</div><div><span class="swatch selected"></span>当前选择</div></div>
     <div class="map-scale" role="img" aria-label="地图比例尺"><span class="map-scale-bar" id="map-scale-bar"></span><span class="map-scale-label" id="map-scale-label">—</span></div>
+    <button type="button" id="restore-place" aria-controls="detail-card" hidden></button>
     <div class="sb-tools" aria-label="地图操作">
       <button type="button" id="reset-camera" title="退出剖切并重置视角">重置</button>
       <button type="button" id="fit-camera" title="适应全图">全图</button>
@@ -129,7 +135,7 @@ const deepLinkBuildingIndex = deepLink?.building
   : -1
 const initialSelection: PickedEntity | null = deepLinkBuildingIndex >= 0
   ? { kind: 'building', index: deepLinkBuildingIndex }
-  : data.buildings.length ? { kind: 'building', index: 0 } : null
+  : !narrowViewport() && data.buildings.length ? { kind: 'building', index: 0 } : null
 const view = new ViewState<PickedEntity>(initialSelection)
 
 /** 室内楼层状态：null = 整楼视图；只对带 floors 的建筑开放。 */
@@ -341,6 +347,10 @@ function applyRoute(animateCamera = false): void {
     destinationIndex: routeState.destination,
     mode: routeState.mode,
   })
+  if (narrowViewport()) {
+    setDrawer('peek')
+    if (!detailCard.hidden) closeDetails()
+  }
   if (animateCamera) {
     const url = new URL(location.href)
     if (url.searchParams.get('to') !== data.buildings[routeState.destination].id) url.searchParams.delete('q')
@@ -481,8 +491,8 @@ if (root.dataset.theme !== 'dark' && root.dataset.theme !== 'light') root.datase
 applyTheme(root.dataset.theme === 'dark' ? 'dark' : 'light')
 
 campus.setDisplayOptions({ ...view.layers, showEditorAids: false })
-campus.setDataAndSelection(data, initialSelection?.kind === 'building' ? initialSelection.index : 0)
-campus.resize()
+campus.setDataAndEditorSelection(data, initialSelection)
+campus.resize(narrowViewport() ? cameraHudHost : undefined)
 campus.setOverviewCamera()
 
 if (deepLinkBuildingIndex >= 0 && routeState.origin === null && routeState.destination === null) {
@@ -498,11 +508,10 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () 
   if (!readStoredTheme()) applyTheme(systemPrefersDark() ? 'dark' : 'light')
 })
 
-/* ---------- 窄屏抽屉：拖动吸附 + 轻点循环 peek → half → full ---------- */
+/* ---------- 窄屏抽屉：拖动吸附 + 轻点开关菜单 ---------- */
 
 const drawerOrder = ['peek', 'half', 'full'] as const
 type DrawerState = (typeof drawerOrder)[number]
-const narrowViewport = (): boolean => window.matchMedia('(max-width: 959px)').matches
 /** 三档抽屉高度，与 style.css 里 .sidebar 的取值保持一致；peek 高度走令牌，地图默认是主视区 */
 const DRAWER_HEIGHT: Record<DrawerState, string> = { peek: 'var(--drawer-peek-height)', half: '30vh', full: '86vh' }
 /** 吸附阈值用的同一套数字（height 百分比），拖动时按落点选最近一档；peek 是固定像素，单独取 */
@@ -520,12 +529,15 @@ function syncDrawerOffset(height?: string): void {
 }
 function setDrawer(state: DrawerState): void {
   sidebar.dataset.drawer = state
+  drawerHandle.setAttribute('aria-expanded', String(state !== 'peek'))
+  if (state === 'peek') sidebar.scrollTop = 0
   syncDrawerOffset()
   requestRender()
 }
 syncDrawerOffset()
 
 const drawerHandle = $<HTMLButtonElement>('#drawer-handle')
+drawerHandle.setAttribute('aria-expanded', 'false')
 const drawerSnapPx = (state: DrawerState): number =>
   state === 'peek' ? cssPx('--drawer-peek-height', 50) : window.innerHeight * DRAWER_VH[state]
 const drawerNearest = (height: number): DrawerState => drawerOrder
@@ -533,7 +545,7 @@ const drawerNearest = (height: number): DrawerState => drawerOrder
   .reduce((best, item) => (item[1] < best[1] ? item : best))[0]
 
 let drawerDrag: { pointerId: number; startY: number; startHeight: number; moved: boolean } | null = null
-/** 拖动期间 click 会跟在 pointerup 后面，用它判断这次点击要不要当成「轻点循环」 */
+/** 拖动期间 click 会跟在 pointerup 后面，用它判断这次点击要不要当成轻点 */
 let drawerDragged = false
 
 drawerHandle.addEventListener('pointerdown', (event) => {
@@ -575,8 +587,7 @@ drawerHandle.addEventListener('pointercancel', endDrawerDrag)
 drawerHandle.addEventListener('click', () => {
   if (drawerDragged) { drawerDragged = false; return }
   const current = (sidebar.dataset.drawer as DrawerState | undefined) ?? 'peek'
-  const index = drawerOrder.indexOf(current)
-  setDrawer(drawerOrder[(index + 1) % drawerOrder.length])
+  setDrawer(current === 'peek' ? 'half' : 'peek')
 })
 
 const layerDefs = [
@@ -615,6 +626,7 @@ function enterBuildingFloor(buildingIndex: number, level: number, pickedRoomId: 
     view.setSelected({ kind: 'building', index: buildingIndex })
   }
   dismissedDetail = null
+  collapseForSelection()
   indoorLevel = validLevel
   syncIndoorUrl()
   campus.setEditorSelection({ kind: 'building', index: buildingIndex })
@@ -624,6 +636,7 @@ function enterBuildingFloor(buildingIndex: number, level: number, pickedRoomId: 
 }
 
 function exitIndoorToBuilding(): void {
+  collapseForSelection()
   const bIdx = resolveIndoorBuildingIndex(view.selected)
   indoorLevel = null
   campus.setIndoorView(null, null)
@@ -663,6 +676,41 @@ const indoorBar = mountIndoorLevels(indoorHost, {
   onExit: () => {
     exitIndoorToBuilding()
   },
+})
+
+const more = $<HTMLButtonElement>('#place-more')
+const enter = $<HTMLButtonElement>('#place-enter')
+const restore = $<HTMLButtonElement>('#restore-place')
+const placeName = $<HTMLElement>('#place-name')
+const placeContext = $<HTMLElement>('#place-context')
+
+function expandDetails(open: boolean): void {
+  detailCard.classList.toggle('expanded', open)
+  more.textContent = open ? '收起' : '详情'
+  more.setAttribute('aria-expanded', String(open))
+  details.scrollTop = 0
+}
+function collapseForSelection(): void {
+  expandDetails(false)
+  if (narrowViewport()) setDrawer('peek')
+}
+function closeDetails(): void {
+  dismissedDetail = selectionKey(view.selected)
+  detailCard.hidden = true
+  restore.hidden = !view.selected
+  expandDetails(false)
+}
+more.addEventListener('click', () => expandDetails(!detailCard.classList.contains('expanded')))
+restore.addEventListener('click', () => {
+  dismissedDetail = null
+  collapseForSelection()
+  syncUi()
+})
+enter.addEventListener('click', () => {
+  const i = resolveIndoorBuildingIndex(view.selected)
+  if (i === null) return
+  const floors = data.buildings[i]?.floors
+  if (floors?.length) enterBuildingFloor(i, floors.find(f => f.level === 0)?.level ?? floors[0].level)
 })
 
 function syncUi(): void {
@@ -724,9 +772,25 @@ function syncUi(): void {
   }
 
   detailCard.hidden = !view.selected || selectionKey(view.selected) === dismissedDetail
+  const activeFloor = indoorBuilding?.floors?.find(f => f.level === indoorLevel)
+  const room = activeFloor?.rooms?.find(r => r.id === activeRoomId)
+  const title = room?.name || (sel?.kind === 'poi' ? detailSubtitle.textContent : indoorBuilding?.name) || ''
+  placeName.textContent = title
+  placeContext.textContent = [
+    room && indoorBuilding?.name,
+    activeFloor?.name,
+    indoorBuilding?.indoorSource === 'draft' ? (room ? '示意待核验' : '室内示意 · 待核验') : detailTitle.textContent,
+  ].filter(Boolean).join(' · ')
+  enter.hidden = !indoorBuilding?.floors?.length || indoorLevel !== null
+  restore.hidden = !view.selected || !detailCard.hidden
+  restore.textContent = activeFloor ? [indoorBuilding?.name, activeFloor.name].join(' · ') : title
+  restore.setAttribute('aria-label', '重新查看' + title)
   updateSelectionToast(data, panelSelection, toast)
   const active = layerDefs.filter(([key]) => view.layers[key]).length; layerSummary.textContent = `${active}/${layerDefs.length} 开启`
   indoorBar.update(indoorBuilding, indoorLevel, activeRoomId)
+  const levels = indoorHost.querySelector<HTMLElement>('.indoor-level-buttons')
+  const current = levels?.querySelector<HTMLElement>('.is-active')
+  if (levels && current) levels.scrollLeft = current.offsetLeft - levels.clientWidth / 2 + current.offsetWidth / 2
 }
 
 /** 选中对象的稳定标识，用来记住「这张卡是用户自己关掉的」。 */
@@ -753,6 +817,7 @@ function select(entity: PickedEntity, focus = true): void {
   const prevBuildingIdx = resolveIndoorBuildingIndex(view.selected)
   view.setSelected(entity)
   dismissedDetail = null
+  collapseForSelection()
 
   if (entity.kind === 'room') {
     indoorLevel = normalizeIndoorLevel(data.buildings[entity.buildingIndex], entity.level)
@@ -796,8 +861,6 @@ function select(entity: PickedEntity, focus = true): void {
     }
   }
 
-  // 窄屏默认 peek：选中对象才把抽屉拉到半屏，否则详情根本看不见。
-  if (narrowViewport() && (sidebar.dataset.drawer ?? 'peek') === 'peek') setDrawer('half')
   requestRender()
   syncUi()
 }
@@ -887,7 +950,7 @@ searchResults.addEventListener('click', (event) => {
   closeSearchResults()
   search.blur()
 })
-detailClose.addEventListener('click', () => { dismissedDetail = selectionKey(view.selected); detailCard.hidden = true })
+detailClose.addEventListener('click', closeDetails)
 details.addEventListener('click', (event) => {
   const target = event.target as HTMLElement
   const exitBtn = target.closest<HTMLButtonElement>('.detail-exit-indoor')
@@ -930,8 +993,14 @@ $<HTMLButtonElement>('#reset-camera').addEventListener('click', () => {
     indoorLevel = null
     campus.setIndoorView(null, null)
     syncIndoorUrl()
-    syncUi()
   }
+  if (narrowViewport()) {
+    setDrawer('peek')
+    view.setSelected(null)
+    campus.setEditorSelection(null)
+    expandDetails(false)
+  }
+  syncUi()
   campus.setOverviewCamera({ animate: true })
   requestRender()
 })
@@ -951,7 +1020,27 @@ campus.renderer.domElement.addEventListener('click', (event) => {
   }
   select(entity)
 })
-const onResize = () => { campus.resize(); syncDrawerOffset(); requestRender() }; onResize(); window.addEventListener('resize', onResize)
+const widePlaceholder = search.placeholder
+function arrangeMap(): void {
+  if (narrowViewport()) {
+    detailCard.insertBefore(indoorHost, details)
+    search.placeholder = '搜索建筑或教室'
+  } else {
+    app.insertBefore(indoorHost, sidebar)
+    search.placeholder = widePlaceholder
+  }
+  syncDrawerOffset()
+  campus.resize(narrowViewport() ? cameraHudHost : undefined)
+  requestRender()
+}
+arrangeMap()
+mobileMedia.addEventListener('change', arrangeMap)
+const viewportObserver = new ResizeObserver(() => {
+  campus.resize(narrowViewport() ? cameraHudHost : undefined)
+  requestRender()
+})
+viewportObserver.observe(sceneHost)
+viewportObserver.observe(cameraHudHost)
 requestRender()
 
 // 键盘：`/` 聚焦搜索、Esc 收起联想或详情卡（§6.4）。
@@ -959,7 +1048,7 @@ window.addEventListener('keydown', (event) => {
   if (event.key === '/' && document.activeElement !== search) { event.preventDefault(); search.focus() }
   if (event.key !== 'Escape') return
   if (document.activeElement === search) { search.blur(); closeSearchResults() }
-  else if (!detailCard.hidden) { dismissedDetail = selectionKey(view.selected); detailCard.hidden = true }
+  else if (!detailCard.hidden) closeDetails()
 })
 
 // 壳内搜索深链：?q=图书馆 预先填入并跑一次搜索，否则原生壳搜索框只改 URL、页面没反应。

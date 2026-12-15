@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (rel: string): string => readFileSync(join(repoRoot, rel), 'utf8')
 const css = read('src/style.css')
+const mobile = read('src/ui/mobile-map.css')
 const mainTs = read('src/main.ts')
 const demoHtml = read('demo.html')
 
@@ -87,21 +88,10 @@ describe('抽屉三档：CSS 与脚本同一套数', () => {
 })
 
 describe('贴底浮层同时避开抽屉与刘海', () => {
-  const bottomAnchored = ['.detail-card']
-
-  /** 基础规则 + 窄屏覆盖一起看：窄屏没重写 bottom 就沿用基础规则里的避让。 */
-  const combinedRule = (selector: string): string => {
-    const base = new RegExp(`(^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{[^}]*\\}`).exec(css)?.[0] ?? ''
-    const narrow = new RegExp(`(^|\\n)\\s*${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{[^}]*\\}`).exec(narrowCss)?.[0] ?? ''
-    return `${base}\n${narrow}`
-  }
-
-  it('每条都吃到 --drawer-h 与 safe-area-inset-bottom', () => {
-    for (const selector of bottomAnchored) {
-      const rule = combinedRule(selector)
-      expect(rule, selector).toContain('var(--drawer-h)')
-      expect(rule, selector).toContain('env(safe-area-inset-bottom')
-    }
+  it('底部操作栏独占一行并留出设备安全区', () => {
+    expect(mobile).toContain('--bottom-safe: env(safe-area-inset-bottom')
+    expect(mobile).toContain('--foot-size: calc(var(--drawer-peek-height) + var(--bottom-safe))')
+    expect(mobile).toMatch(/\.status-bar\s*\{[^}]*grid-area: 4 \/ 1/)
   })
 
   it('页面声明了 viewport-fit=cover，env() 才有值', () => {
@@ -109,7 +99,7 @@ describe('贴底浮层同时避开抽屉与刘海', () => {
   })
 
   it('窄屏抽屉坐在状态条上沿，两者不重叠', () => {
-    expect(narrowRule('.sidebar')).toContain('bottom: var(--status-bar-block-height)')
+    expect(mobile).toMatch(/\.sidebar\s*\{[^}]*bottom: var\(--foot-size\)/)
     expect(ruleForStatusBar()).toContain('bottom: 0')
   })
 })
@@ -145,8 +135,9 @@ describe('窄屏顶栏与搜索不挤爆', () => {
 })
 
 describe('窄屏卡片与抽屉不打架', () => {
-  it('抽屉拉满时详情卡先收起，拉回半屏自己回来', () => {
-    expect(narrowCss).toMatch(/\.sidebar\[data-drawer='full'\] ~ \.detail-card \{\s*display: none;/)
+  it('菜单展开时暂时隐藏详情与路线，收起时只显示手柄', () => {
+    expect(mobile).toContain(".sidebar:not([data-drawer='peek']) ~ :is(.detail-card,.nav-summary)")
+    expect(mobile).toContain(".sidebar[data-drawer='peek']:not(.dragging) > :not(.drawer-handle) { display: none; }")
   })
 
   it('对象列表有高度上限，不会把抽屉撑成整屏', () => {

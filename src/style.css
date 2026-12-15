@@ -1100,20 +1100,6 @@ html[data-shell='1'] .wf-link {
   .entity-list {
     max-height: 32vh;
   }
-  /* 详情卡在窄屏铺满宽度，夹在顶栏与抽屉之间——既不让卡片压住地图，也不压住抽屉手柄。
-     抽屉拉到满屏时没地方放，先收起；拖回半屏卡片自己回来。 */
-  .detail-card {
-    top: calc(var(--appbar-h) + 8px + var(--gap));
-    left: 8px;
-    right: 8px;
-    bottom: calc(var(--drawer-h) + var(--status-bar-block-height) + var(--gap) + env(safe-area-inset-bottom, 0px));
-    width: auto;
-    max-height: none;
-  }
-
-  .sidebar[data-drawer='full'] ~ .detail-card {
-    display: none;
-  }
 
 }
 
@@ -1132,13 +1118,12 @@ html[data-shell='1'] .wf-link {
 }
 
 /* ---------- M2-C 室内楼层条：只追加，不改现有布局与相机参数 ----------
-   楼层条浮在地图上方、顶栏下沿，窄屏避让抽屉手柄与状态条；
+   桌面楼层条浮在地图上，窄屏布局见 ui/mobile-map.css；
    命中区 ≥44px，不新增 --map-inset-* 改动，地图视区保持不变。 */
 :root {
   --indoor-bar-h: 48px;
   --indoor-bar-gap: 8px;
   --z-indoor-levels: 19;
-  --indoor-bar-bottom: calc(var(--drawer-h) + var(--status-bar-block-height) + var(--indoor-bar-gap));
   --text: var(--ink);
   --muted: var(--ink-3);
   --accent: var(--primary);
@@ -1326,41 +1311,6 @@ html[data-shell='1'] .wf-link {
   color: var(--on-primary);
 }
 
-@media (max-width: 959px) {
-  .indoor-levels {
-    bottom: var(--indoor-bar-bottom);
-    left: 8px;
-    right: 8px;
-    max-width: none;
-  }
-
-  .indoor-levels-inner {
-    padding: 4px 8px;
-    flex-wrap: wrap;
-  }
-
-  .indoor-levels-caption {
-    display: none;
-  }
-
-  .indoor-level-buttons {
-    width: auto;
-    max-width: 100%;
-  }
-
-  .indoor-room-list {
-    flex: 1 1 100%;
-    max-width: 100%;
-    padding-left: 0;
-    border-left: 0;
-    border-top: 1px solid var(--outline);
-  }
-
-  .indoor-room-btn {
-    min-height: 44px;
-  }
-}
-
 /* ---------- M5-B 导航 UI：起终点选择 + 摘要卡（只追加，不改既有规则） ---------- */
 /* z-index 复用已有 --z-detail：导航卡片与详情卡同层，浮在抽屉之上、顶栏之下。 */
 
@@ -1534,16 +1484,6 @@ html[data-shell='1'] .wf-link {
 
 .nav-summary[hidden] {
   display: none;
-}
-
-@media (max-width: 959px) {
-  /* 窄屏详情卡会占满屏宽中段，摘要卡沉到抽屉上沿、状态条之上。 */
-  .nav-summary {
-    left: var(--map-ui-padding);
-    right: var(--map-ui-padding);
-    bottom: calc(var(--drawer-h) + var(--status-bar-block-height) + var(--gap) + env(safe-area-inset-bottom, 0px));
-    width: auto;
-  }
 }
 
 /* M5-C 导航模式切换与错误提示：纯追加，不改 M5-B 既有样式。 */

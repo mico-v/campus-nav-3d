@@ -84,8 +84,9 @@ describe('抽屉默认 peek', () => {
     expect(mainTs).toContain("peek: 'var(--drawer-peek-height)'")
   })
 
-  it('只有选中对象时才把抽屉拉到半屏', () => {
-    expect(mainTs).toMatch(/narrowViewport\(\) && \(sidebar\.dataset\.drawer \?\? 'peek'\) === 'peek'\) setDrawer\('half'\)/)
+  it('选中对象后收起菜单和详情正文', () => {
+    expect(mainTs).toMatch(/view.setSelected\(entity\)\s+dismissedDetail = null\s+collapseForSelection\(\)/)
+    expect(mainTs).toMatch(/function collapseForSelection\(\)[^}]+expandDetails\(false\)[^}]+setDrawer\('peek'\)/)
   })
 })
 

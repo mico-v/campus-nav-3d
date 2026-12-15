@@ -84,8 +84,14 @@ export function mountIndoorLevels(host: HTMLElement, opts: {
           const active = activeRoomId === room.id
           return `<button type="button" class="indoor-room-btn${active ? ' is-active' : ''}" data-room="${escapeHtml(room.id)}" aria-pressed="${active}" title="${escapeHtml(room.label)}">${escapeHtml(room.label)}</button>`
         }).join('')}</div>` : ''}
+        ${rooms.length ? `<label class="room-picker">选${building.category === 'academic' ? '房间' : roomCaption} ▾
+          <select aria-label="选择本层房间"><option disabled value="">选择本层房间</option>${rooms.map(r =>
+            `<option value="${escapeHtml(r.id)}">${escapeHtml(r.label)}</option>`
+          ).join('')}</select></label>` : ''}
         ${opts.onExit ? '<button type="button" class="indoor-exit-btn" title="退出室内楼层，返回整楼视图">整楼</button>' : ''}
       </div>`
+    const picker = host.querySelector<HTMLSelectElement>('.room-picker select')
+    if (picker) picker.value = activeRoomId ?? ''
   }
 
   const onClick = (event: MouseEvent): void => {
@@ -103,10 +109,20 @@ export function mountIndoorLevels(host: HTMLElement, opts: {
     const roomButton = (event.target as HTMLElement).closest<HTMLButtonElement>('.indoor-room-btn')
     if (roomButton && !roomButton.disabled && opts.onSelectRoom && roomButton.dataset.room) opts.onSelectRoom(roomButton.dataset.room)
   }
+  function onChange(event: Event): void {
+    const field = event.target
+    if (field instanceof HTMLSelectElement && field.value) opts.onSelectRoom?.(field.value)
+  }
+  host.addEventListener('change', onChange)
   host.addEventListener('click', onClick)
   render(undefined, null)
   return {
     update: render,
-    destroy: () => { host.removeEventListener('click', onClick); host.innerHTML = ''; host.hidden = true },
+    destroy: () => {
+      host.removeEventListener('click', onClick)
+      host.removeEventListener('change', onChange)
+      host.innerHTML = ''
+      host.hidden = true
+    },
   }
 }

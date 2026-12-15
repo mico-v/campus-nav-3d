@@ -8,7 +8,7 @@
  *   2. 无横向溢出（documentElement.scrollWidth ≤ clientWidth + 1）
  *   3. 抽屉三档高度：peek ≤ 30vh、half ≈ 30vh、full ≈ 86vh，且三档可循环切换
  *   4. chip 栏在抽屉里可见、可点；点「建筑」后列表只剩建筑、chip aria-pressed 生效
- *   5. 选中列表项 / 点地图后窄屏自动升到 half，详情可见
+ *   5. 选中列表项后窄屏收起菜单，地点摘要可见
  *
  * 任何一条不满足 → 退出码 1，CI 就红。
  */
@@ -99,7 +99,10 @@ async function main() {
 
   let browser
   try {
-    browser = await chromium.launch()
+    browser = await chromium.launch({
+      executablePath: process.env.CAMPUS_CHROME_EXECUTABLE,
+      args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+    })
   } catch (error) {
     console.log(`SKIP: Chromium 起不来（${error instanceof Error ? error.message : error}）`)
     server.close()
@@ -173,10 +176,10 @@ async function main() {
         chip.click()
         await new Promise((r) => setTimeout(r, 120))
         const active = document.querySelector('#entity-filters .chip.active')?.getAttribute('data-filter')
-        const pills = Array.from(document.querySelectorAll('#entity-list .entity-item .pill')).map((el) => el.textContent?.trim())
-        return { ok: pills.length > 0 && pills.every((p) => p === '建筑') && active === 'building', active, pills: pills.length, sample: pills.slice(0, 3) }
+        const kinds = Array.from(document.querySelectorAll('#entity-list .entity-item'), el => el.dataset.kind)
+        return { ok: kinds.length > 0 && kinds.every(kind => kind === 'building') && active === 'building', active, count: kinds.length, sample: kinds.slice(0, 3) }
       })
-      check(viewport.name, 'chip 筛选生效', buildingsOnly.ok, `active=${buildingsOnly.active}，列表 ${buildingsOnly.pills} 项，样例 ${JSON.stringify(buildingsOnly.sample)}`)
+      check(viewport.name, 'chip 筛选生效', buildingsOnly.ok, `active=${buildingsOnly.active}，列表 ${buildingsOnly.count} 项，样例 ${JSON.stringify(buildingsOnly.sample)}`)
 
       // 搜索输入时保持当前分类
       await page.fill('#entity-search', 'a')
@@ -187,7 +190,7 @@ async function main() {
       await page.click('#entity-filters .chip[data-filter="all"]')
       await page.waitForTimeout(120)
 
-      // 点列表项：详情卡出、抽屉升到 half
+      // 点列表项后只显示摘要
       const selected = await page.evaluate(async () => {
         const item = document.querySelector('#entity-list .entity-item')
         if (!item) return { ok: false, reason: '列表为空' }
@@ -197,7 +200,7 @@ async function main() {
         const sidebar = document.querySelector('#sidebar') ?? document.querySelector('.sidebar')
         return { ok: !!card && !card.hidden, drawer: sidebar?.getAttribute('data-drawer'), cardHidden: card?.hidden }
       })
-      check(viewport.name, '点列表项弹出详情', selected.ok, `drawer=${selected.drawer}，cardHidden=${selected.cardHidden}`)
+      check(viewport.name, '点列表项收起菜单并显示摘要', selected.ok && selected.drawer === 'peek', `drawer=${selected.drawer}，cardHidden=${selected.cardHidden}`)
       await page.screenshot({ path: join(ARTIFACTS, `${viewport.name}-selected.png`) })
     }
 

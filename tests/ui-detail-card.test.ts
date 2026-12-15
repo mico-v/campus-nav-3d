@@ -102,13 +102,12 @@ describe('搜索联想浮层', () => {
 })
 
 describe('窄屏版式', () => {
-  it('窄屏卡片铺满宽度、夹在顶栏与抽屉之间，抽屉拉满时先收起', () => {
-    const narrow = css.slice(css.indexOf('@media (max-width: 959px)'))
-    const cardRule = /\.detail-card\s*\{[^}]*\}/.exec(narrow)?.[0] ?? ''
-    expect(cardRule).toContain('left: 8px')
-    expect(cardRule).toContain('right: 8px')
-    expect(cardRule).toContain('bottom: calc(var(--drawer-h)')
-    expect(narrow).toMatch(/\.sidebar\[data-drawer='full'\]\s*~\s*\.detail-card\s*\{\s*display:\s*none/)
+  it('地图和详情分行显示，展开后限制详情高度', () => {
+    const mobile = read('src/ui/mobile-map.css')
+    expect(mobile).toMatch(/\.map-pane\s*\{[^}]*grid-area: 2 \/ 1/)
+    expect(mobile).toMatch(/\.detail-card, #nav-summary\s*\{[^}]*grid-area: 3 \/ 1/)
+    expect(mobile).toContain('max-height: min(40dvh,340px)')
+    expect(mobile).toContain('.detail-card:not(.expanded) .dc-body')
   })
 
   it('用户手动关掉的卡片不会被切图层之类的重绘弹回来', () => {

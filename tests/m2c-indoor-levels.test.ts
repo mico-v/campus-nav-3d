@@ -149,7 +149,15 @@ describe('M2-C 楼层条 DOM', () => {
     host.querySelector<HTMLButtonElement>('[data-room="coffee"]')?.click()
     expect(selectedRoom).toBe('coffee')
 
+    bar.update(canteen, 0, 'coffee')
+    const picker = host.querySelector<HTMLSelectElement>('.room-picker select')!
+    expect(picker.value).toBe('coffee')
+    picker.value = 'kfc'
+    picker.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(selectedRoom).toBe('kfc')
+
     bar.update(canteen, 1)
+    expect(host.querySelector('.room-picker')).toBeNull()
     expect(host.querySelector('.indoor-room-list')).toBeNull()
     bar.destroy()
   })

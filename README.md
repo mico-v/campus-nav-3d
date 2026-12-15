@@ -132,6 +132,8 @@ node --experimental-strip-types packages/campus-cli/src/main.ts bundle packs/ust
 
 `npm run build && npm run verify:shihu` 可验证移动端与 WebGL 降级；默认需要 Playwright Chromium（`npx playwright install chromium`），也可以通过 `CAMPUS_CHROME_EXECUTABLE` 指定本机浏览器。
 
+手机三维地图点选建筑后显示地点摘要，点“看楼层”可切换楼层或选择房间。关闭摘要后，点底栏的地点名即可恢复。构建后运行 `npm run verify:mobile-map` 检查点选、收起、横竖屏与小屏布局。可用 `CAMPUS_SCREENSHOTS=artifacts/phone` 保存截图。
+
 ## 交互式编辑器与导航契约
 
 ### 编辑器核心工作流
