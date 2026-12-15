@@ -188,7 +188,7 @@ function projectPoint(point: [number, number], segment: RoadSegment): Projection
   return { segment, point: [bestPoint[0], bestPoint[1]], distance: bestDistance, along: bestAlong }
 }
 
-function nearestProjection(network: RoutableNetwork, point: NavigationPoint, mode: NavigationMode): Projection | null {
+export function nearestProjection(network: RoutableNetwork, point: NavigationPoint, mode: NavigationMode): Projection | null {
   let best: Projection | null = null
   for (const segment of network.segments) {
     if (!canUse(segment, mode) || segment.centerline.length < 2) continue

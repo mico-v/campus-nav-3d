@@ -5,7 +5,7 @@
  */
 import type { CampusData } from '../data/campusData'
 import type { RoadNetwork } from '../data/roadNetwork'
-import { findShortestPath } from './pathfinding'
+import { findShortestPath, nearestProjection } from './pathfinding'
 import type { NavigationMode, NavigationResult } from './types'
 
 /** 成人步行速度：场景坐标 1 单位 = 1 米，1.4 m/s ≈ 5 km/h。 */
@@ -129,13 +129,36 @@ export function planRoute(
   if (!originId || !destinationId) {
     return routeError('no-node', '这两栋建筑没有接入路网的节点，暂时不可达')
   }
+  // Snap only to a traversable centerline. Never draw a straight shortcut from a
+  // building centre through walls. C4–C6 are approached from the west campus road.
+  const anchor = (index: number, id: string): [number, number] => {
+    const building = data.buildings[index]
+    const shihu = mode === 'pedestrian' && data.name?.includes('石湖')
+    const west = shihu &&
+      /^C[456]教学楼$/.test(building.name) && Math.abs(building.position[0] - 165) < 25
+    const gate = shihu && building.id === 'place-02' && building.name === '二号门'
+    const fallback = network.nodes.find(n => n.id === id)!.position
+    if (!west && !gate && originId !== destinationId) return fallback
+    const position: [number, number] = west ? [47, building.position[1]] : building.position
+    const roads = originId === destinationId && !west && !gate
+      ? { nodes: network.nodes, segments: network.segments.filter(s => s.from === id || s.to === id) }
+      : network
+    return nearestProjection(roads, { position, maxSnapDistance: west || gate ? 12 : 140 }, mode)?.point ?? fallback
+  }
+  const start = anchor(originIndex, originId)
+  const end = anchor(destinationIndex, destinationId)
+  const projected = originId === destinationId ||
+    !sameGeometryPoint(start, network.nodes.find(n => n.id === originId)!.position) ||
+    !sameGeometryPoint(end, network.nodes.find(n => n.id === destinationId)!.position)
+  if (projected && sameGeometryPoint(start, end)) {
+    return routeError('no-node', '两地共用同一个路网接入点，暂缺楼间步行数据，请对照现场指示牌')
+  }
   let result: NavigationResult | null
   try {
-    result = findShortestPath(network, {
-      originNodeId: originId,
-      destinationNodeId: destinationId,
-      mode,
-    }, { mode, speedMetersPerSecond: MODE_SPEED_METERS_PER_SECOND[mode] })
+    const request = projected
+      ? { origin: { position: start, maxSnapDistance: 0.01 }, destination: { position: end, maxSnapDistance: 0.01 } }
+      : { originNodeId: originId, destinationNodeId: destinationId }
+    result = findShortestPath(network, request, { mode, speedMetersPerSecond: MODE_SPEED_METERS_PER_SECOND[mode] })
   } catch {
     return routeError('unreachable', '这两栋建筑之间不可达，请换一个终点')
   }
@@ -143,7 +166,11 @@ export function planRoute(
     return routeError('unreachable', '这两栋建筑之间不可达，请换一个终点')
   }
   const path = result.nodePath
-  const visiblePath = path.filter((id) => !id.startsWith('__runtime-'))
+  const visiblePath = path.flatMap((id,i) => {
+    if (!id.startsWith('__runtime-')) return [id]
+    if (!projected || (i !== 0 && i !== path.length-1)) return []
+    return ['access-' + data.buildings[i ? destinationIndex : originIndex].id]
+  })
   const stops: RouteStop[] = visiblePath.map((nodeId, index) => {
     const role: RouteStop['role'] = index === 0 ? 'origin' : index === visiblePath.length - 1 ? 'destination' : 'via'
     const name = role === 'origin'
@@ -152,7 +179,7 @@ export function planRoute(
         ? data.buildings[destinationIndex]?.name ?? stopLabel(nodeId, network)
         : stopLabel(nodeId, network, undefined, role)
     const node = network.nodes.find((candidate) => candidate.id === nodeId)
-    return { nodeId, name, position: [node?.position[0] ?? 0, node?.position[1] ?? 0], role }
+    return { nodeId, name, position: node?.position ?? (index === 0 ? start : end), role }
   })
   return {
     route: {
@@ -224,16 +251,10 @@ export function planRouteWithVia(data: CampusData, params: ViaRouteParams): Rout
     const role: RouteStop['role'] = index === 0
       ? 'origin'
       : index === stopIndexes.length - 1 ? 'destination' : 'via'
-    const nodeId = index === 0
-      ? segments[0].rawNodePath[0]
-      : index === stopIndexes.length - 1
-        ? segments[segments.length - 1].rawNodePath[segments[segments.length - 1].rawNodePath.length - 1]
-        : segments[index].rawNodePath[0]
-    const node = network.nodes.find((candidate) => candidate.id === nodeId)
+    const endpoint = index === 0 ? segments[0].stops[0] : segments[index - 1].stops.at(-1)!
     return {
-      nodeId,
-      name: data.buildings[buildingIndex]?.name ?? stopLabel(nodeId, network),
-      position: [node?.position[0] ?? 0, node?.position[1] ?? 0],
+      ...endpoint,
+      name: data.buildings[buildingIndex].name,
       role,
     }
   })

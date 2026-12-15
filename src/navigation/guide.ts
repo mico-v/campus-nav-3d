@@ -31,3 +31,21 @@ export function guideSteps(route: Pick<RouteSummary, 'geometry' | 'stops'>): Gui
   steps.push({ at: points[points.length - 1], type: 'finish', text: `到达${route.stops.at(-1)?.name ?? '目的地'}附近` })
   return steps
 }
+
+/** Cue names are schematic references. The route itself stays on the walk graph. */
+export function walkingGuide(route: Pick<RouteSummary, 'geometry' | 'stops'>,
+  buildings: { position: GuidePoint; name: string }[], shihu: boolean): GuideStep[] {
+  return guideSteps(route).map((step, i) => {
+    if (step.type === 'start' || step.type === 'finish') return step
+    const [x,z] = step.at
+    const action = step.type === 'left' ? '左转' : step.type === 'right' ? '右转' : '折返'
+    if (shihu && Math.hypot(x-46,z-354) < 16) return { ...step, text: '范公桥旁路口' + action }
+    let nearest = 125
+    let landmark = ''
+    for (const b of buildings) {
+      const d = distance(b.position,step.at)
+      if (d < nearest) { nearest = d; landmark = b.name }
+    }
+    return { ...step, text: (landmark ? landmark + '附近' : '第 ' + i + ' 处转向点') + action }
+  })
+}
