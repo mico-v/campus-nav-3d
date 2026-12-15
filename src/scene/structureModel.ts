@@ -32,16 +32,22 @@ export function structureModel(mode: StructureMode, floor: number, selected: num
     const stack = mode === 'stack'
     for (let n = 1; n <= 11; n++) {
       if (!stack && n !== floor) continue
-      const { zones, plate, unknown, unnamed } = libraryPanel(n)
+      const { zones, plate, openings, unnamed } = libraryPanel(n)
       const y = stack ? (n - 6) * 53 : 0
       const hot = n === floor
-      const sheet = solid(plate,y-5,5,stack && hot ? '#90dfcb' : stone)
+      const sheet = solid(plate,y-5,5,stack && hot ? '#90dfcb' : stone, openings)
       sheet.userData = { floor: n }
       if (stack) {
         picks.push(sheet)
         labels.push({ position: new THREE.Vector3(plate[0][0] - 204,y,113), index:n, text:n + 'F' })
       }
-      for (const ring of unknown) solid(ring,y,.8,'#99a3b0')
+      for (const ring of openings) {
+        const [[x,z],,[r,b]] = ring
+        const rim = rectangle(x-1.6,z-1.6,r-x+3.2,b-z+3.2)
+        solid(rim,y,stack ? 1.5 : 4,teal,[ring])
+        // Show the recessed inner faces in the isolated cutaway.
+        if (!stack) solid(rim,y-22,17,'#689b9c',[ring],false)
+      }
       for (const ring of unnamed) solid(ring,y,2,'#efad76')
       zones.forEach(({ points, orange },i) => {
         const active = !stack && selected === i

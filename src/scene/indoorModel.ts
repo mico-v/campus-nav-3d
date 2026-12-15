@@ -64,7 +64,7 @@ export interface IndoorLabelSpec {
   id: string
   text: string
   badge?: string
-  kind: 'room' | 'core' | 'portal'
+  kind: 'room' | 'core' | 'portal' | 'atrium'
   roomKind?: string
   worldPosition: [number, number, number]
   spanMeters: number
@@ -381,6 +381,29 @@ export function buildIndoorCutaway(
   slabMesh.userData = { role: 'indoor-slab' }
   slabMesh.renderOrder = 10
   group.add(slabMesh)
+
+  for (const [i,opening] of plan.openings.entries()) {
+    if (isLibraryPlan(plan.building)) {
+      const center = polygonCentroid2D(opening)
+      const outer = insetOrthogonal(opening,-.22)!
+      const edge = new THREE.Mesh(extrudeFootprint(outer, center, .9, [opening]),
+        new THREE.MeshStandardMaterial({color: '#228b87', transparent: true, opacity: .65}))
+      edge.position.set(center[0],plan.elevationY,center[1])
+      edge.userData = {role:'indoor-atrium-rail'}
+      group.add(edge)
+      labels.push({
+        id: 'atrium-'+i, kind: 'atrium', text: '中庭', picked: false,
+        worldPosition: [center[0],plan.elevationY+.1,center[1]],
+        spanMeters: polygonSpanMeters(opening),
+      })
+    }
+    const rail = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(opening.map(([x,z]) => new THREE.Vector3(x,plan.elevationY + .9,z))),
+      new THREE.LineBasicMaterial({ color: theme === 'dark' ? '#77d8cf' : '#137775' }),
+    )
+    rail.userData = { role: 'indoor-atrium-rim' }
+    group.add(rail)
+  }
 
   // Perimeter slab architectural rim
   const rimPoints = [...plan.plate, plan.plate[0]].map(([x, z]) => new THREE.Vector3(x, plan.elevationY + 0.04, z))

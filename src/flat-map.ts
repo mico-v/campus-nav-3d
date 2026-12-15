@@ -1,3 +1,6 @@
+import { campusStreets } from './data/shihuGeometry'
+import { sportsColors, sportsPlans } from './data/shihuSports'
+import { getDisplayRoads } from './scene/displayRules'
 import { isLibraryPlan, libraryNote } from './data/libraryPlan'
 import './flat-map.css'
 import { createDataSource, toCampusData } from './data/adapter'
@@ -22,6 +25,18 @@ const data = await loadLiveCampusOrFallback(toCampusData(await source.load()))
 const esc = escapeHtml
 const round = (value: number) => String(Math.round(value * 10) / 10)
 const coords = (points: GuidePoint[]) => points.map(([x, z]) => `${round(x)},${round(z)}`).join(' ')
+const shihu = data.name?.includes('石湖')
+const plans = shihu ? sportsPlans(data.fields) : undefined
+const streets = getDisplayRoads(campusStreets(data), { showCanals: false })
+const fieldShapes = data.fields.map(f => {
+  const plan = plans?.get(f.id)
+  if (!plan) return f.footprint?.length ? `<polygon points="${coords(f.footprint)}" />` : ''
+  const surfaces = plan.areas.map(({points,surface}) => {
+    const [day,night] = sportsColors[surface]
+    return `<polygon style="--day:${day};--night:${night}" points="${coords(points)}"/>`
+  })
+  return `<g class="sports-plan">${surfaces.join('')}<path d="${plan.lines.map(line => 'M'+coords(line)).join(' ')}"/></g>`
+}).join('')
 const allPoints = data.buildings.flatMap((b) => b.footprint?.length ? b.footprint : [b.position])
   .concat(data.roads.flatMap((r) => r.points))
 const fit = (points: GuidePoint[], minimum = 180): Box => {
@@ -53,11 +68,11 @@ app.innerHTML = `
     <svg id="flat-canvas" role="group" aria-label="校园示意图" tabindex="0" preserveAspectRatio="xMidYMid meet">
       <g class="flat-zone">${data.zones.filter((z) => z.footprint?.length).map((z) => `<polygon points="${coords(z.footprint!)}" />`).join('')}</g>
       <g class="flat-water">${data.waters.filter((w) => w.footprint?.length).map((w) => `<polygon points="${coords(w.footprint!)}" />`).join('')}</g>
-      <g class="flat-field">${data.fields.filter((f) => f.footprint?.length).map((f) => `<polygon points="${coords(f.footprint!)}" />`).join('')}</g>
+      <g class="flat-field">${fieldShapes}</g>
       <g class="flat-trees">${data.trees.map(t => `<circle cx="${t[0]}" cy="${t[1]}" r="3.2"/>`).join('')}</g>
-      <g class="flat-roads">${data.roads.filter((r) => r.kind !== 'canal').map((r) => `<polyline points="${coords(r.points)}" />`).join('')}</g>
+      <g class="flat-roads">${streets.map(r => `<polyline stroke-width="${round(r.width)}" points="${coords(r.points)}"/>`).join('')}</g>
       <g class="flat-buildings">${data.buildings.map((original, i) => {
-        const b = exterior(original)
+        const b = shihu ? exterior(original) : original
         const [x, z] = b.position
         if (pointOnly(b)) return `<g data-place="${i}"><title>${esc(b.name)} · 位置待核</title><circle cx="${x}" cy="${z}" r="4"/></g>`
         const shape = b.footprint && b.footprint.length >= 3

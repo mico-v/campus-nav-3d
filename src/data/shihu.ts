@@ -1,3 +1,4 @@
+import { alignExterior } from './shihuGeometry'
 import type { Building } from './campusData'
 import shapes from './shihu-exteriors.json'
 
@@ -8,6 +9,8 @@ export const campusNames: Record<string, string> = {
 // A legacy estimated POI rectangle sits across the only mapped approach.
 // Keep the search entry, but do not present its placeholder as a real building.
 export function pointOnly(b: Building): boolean {
+  if (b.id === 'add-m1-02' && b.name === '足球场' &&
+      JSON.stringify(b.footprint) === '[[164,639],[188,639],[188,655],[164,655]]') return true
   return b.id === 'add-m1-01' && b.position[0] === 46 && b.position[1] === 224 &&
     JSON.stringify(b.footprint) === '[[28,212],[64,212],[64,236],[28,236]]'
 }
@@ -15,7 +18,8 @@ export function pointOnly(b: Building): boolean {
 // Do not replace edited geometry, floor slabs or navigation polygons with OSM.
 export function exterior(b: Building): Building {
   const ref = shapes[b.id as keyof typeof shapes]
-  if (!ref || b.name !== ref.name || JSON.stringify(b.footprint) !== JSON.stringify(ref.reference)) return b
+  if (!ref) return alignExterior(b)
+  if (b.name !== ref.name || JSON.stringify(b.footprint) !== JSON.stringify(ref.reference)) return b
   return { ...b, footprint: ref.offsets.map(([x,z]) => [b.position[0]+x, b.position[1]+z]) }
 }
 

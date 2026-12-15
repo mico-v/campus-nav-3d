@@ -1,3 +1,4 @@
+import { sportsPlans } from './shihuSports'
 import type { Building, CampusData, PoiMarker, Road, WaterBody } from './campusData'
 
 type Point = [number, number]
@@ -24,7 +25,7 @@ const LABEL_NAMES = [
   '社会发展与公共管理学院',
 ]
 
-const CAMPUS_WALKWAYS: Road[] = [
+export const CAMPUS_WALKWAYS: readonly Road[] = [
   {
     id: 'walk-north-river',
     name: '北侧滨河步道',
@@ -450,19 +451,29 @@ function addCampusWaterways(data: CampusData): void {
 
 export function addCampusLandscape(data: CampusData): void {
   if (data.trees.length) return
+  // Generate landscaping around the displayed fields. The soccer field is
+  // nested in the oval, so its old perimeter must not seed a second tree row.
+  const plans = data.name?.includes('石湖') ? sportsPlans(data.fields) : undefined
   const boundary = data.zones.find((zone) => zone.id === 'osm-campus-boundary')?.footprint
   if (boundary) addPolygonTrees(boundary, data, 11, 46, true)
 
   for (const field of data.fields) {
-    const points = field.footprint && field.footprint.length >= 3
+    const surface = plans?.get(field.id)?.areas[0].points
+    if (surface && field.name === 'soccer') continue
+    const points = surface ?? (field.footprint && field.footprint.length >= 3
       ? field.footprint
       : [
           [field.center[0] - field.size[0] / 2, field.center[1] - field.size[1] / 2] as Point,
           [field.center[0] + field.size[0] / 2, field.center[1] - field.size[1] / 2] as Point,
           [field.center[0] + field.size[0] / 2, field.center[1] + field.size[1] / 2] as Point,
           [field.center[0] - field.size[0] / 2, field.center[1] + field.size[1] / 2] as Point,
-        ]
-    addPolygonTrees(points, data, 15, 25)
+        ])
+    // Use even spacing on the many short arcs of the oval.
+    if (surface && field.name === 'running') {
+      const stride = 6
+      const simplified = points.filter((_,i) => (i % (points.length/2)) % stride === 0)
+      addPolygonTrees(simplified,data,16,22)
+    } else addPolygonTrees(points, data, 15, 25)
   }
 
   for (const water of data.waters) {
@@ -472,6 +483,11 @@ export function addCampusLandscape(data: CampusData): void {
   for (const road of data.roads) {
     const length = road.points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point[0] - road.points[index][0], point[1] - road.points[index][1]), 0)
     if (length >= 220 || road.width >= 18) addRoadTrees(road.points, road.width, data)
+  }
+  if (plans?.size) {
+    const perimeters = [...plans.values()].map(plan => plan.areas[0].points)
+    data.trees = data.trees.filter(t => perimeters.every(poly =>
+      !pointInPolygon(t,poly) && poly.every((p,i) => distanceToSegment(t,p,poly[(i+1)%poly.length]) >= 6)))
   }
 }
 

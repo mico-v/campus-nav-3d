@@ -42,6 +42,10 @@ body:has(.flat-app) { margin: 0; overflow: hidden; }
 .flat-zone { fill: var(--zone); stroke: var(--outline); stroke-width: 2; }
 .flat-water { fill: var(--water); }
 .flat-field { fill: var(--field); }
+.sports-plan polygon { fill:var(--day); }
+html[data-theme=dark] .sports-plan polygon { fill:var(--night); }
+.sports-plan path { fill:none; stroke:#fffef1; stroke-width:.62; opacity:.92; }
+html[data-theme=dark] .sports-plan path { stroke:#b7d5cf; }
 .flat-roads { fill: none; stroke: var(--road); stroke-linecap: round; stroke-linejoin: round; stroke-width: 9; }
 .flat-buildings > g { fill: var(--building); stroke: var(--panel); stroke-width: 2.5; cursor: pointer; }
 .flat-buildings [data-category=academic] { fill: var(--academic); }

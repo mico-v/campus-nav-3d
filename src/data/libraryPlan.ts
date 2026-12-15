@@ -81,16 +81,16 @@ export function libraryPanel(floor: number) {
   const source = floor === 9 || floor === 11 ? floor - 1 : floor
   const zones = panels[source]
   if (!zones) throw new RangeError('图书馆导览图只标出 1–11 层')
-  // The grey rectangles have no key. Keep them solid and explicitly unclassified.
-  const unknown = floor >= 8 ? [box(99,82,130,125), box(288,82,319,125)]
+  // Provisional atria from the sign and site feedback. The two groups do not align.
+  const openings = floor >= 8 ? [box(99,82,130,125), box(288,82,319,125)]
     : floor >= 5 ? [box(199,83,241,126)] : []
   // The orange patch adjacent to 2F study has no readable name.
   const unnamed: Point[][] = floor === 2 ? [[[258,30],[282,30],[282,48],[303,48],[303,85],[266,85],[266,46],[258,46]]] : []
   const plate = floor >= 5 && floor <= 7 ? box(58,0,326,230) : box(0,0,380,230)
-  return { zones, plate, unknown, unnamed, source }
+  return { zones, plate, openings, unnamed, source }
 }
 
-export const libraryNote = '据馆内总平面图转绘 · 尺寸、门点与通行关系待核验'
+export const libraryNote = '据馆内总平面图转绘 · 中庭范围、尺寸与通行关系待核验'
 export function applyLibraryPlan(building: Building): void {
   if (building.id !== 'place-05' || building.name !== '图书馆' || building.floors?.length) return
   const [cx, cz] = building.position
@@ -103,6 +103,7 @@ export function applyLibraryPlan(building: Building): void {
     const panel = libraryPanel(n)
     return {
       level, name: n + 'F', footprint: panel.plate.map(project),
+      openings: panel.openings.map(ring => ring.map(project)),
       rooms: panel.zones.map(({ key, name, kind, points }) => ({
         id: 'lib-' + n + 'f-' + key, name, kind, polygon: points.map(project),
         aliases: [n + '楼' + name, ...name.split(' / ').filter(s => s !== name),

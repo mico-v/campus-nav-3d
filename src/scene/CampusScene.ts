@@ -1,3 +1,4 @@
+import { campusStreets } from '../data/shihuGeometry'
 import { isLibraryPlan } from '../data/libraryPlan'
 import { exterior, pointOnly } from '../data/shihu'
 import { indoorDraft } from '../navigation/indoor-route'
@@ -811,7 +812,8 @@ export class CampusScene {
       this.campusGroup.add(o)
     })
     if (this.displayOptions.showPaths !== false) {
-      const builtRoads = buildRoads(this.data, this.roadDisplayOptions, this.theme)
+      const streets = this.displayOptions.showEditorAids === false ? campusStreets(this.data) : this.data
+      const builtRoads = buildRoads(streets, this.roadDisplayOptions, this.theme)
       builtRoads.forEach((structure) => {
         const sourceIndex = typeof structure.userData.sourceIndex === 'number' ? structure.userData.sourceIndex : -1
         const group = new THREE.Group()
@@ -827,7 +829,7 @@ export class CampusScene {
         }
         this.campusGroup.add(group)
       })
-      buildRoadJunctions(this.data, this.theme).forEach((junction) => {
+      buildRoadJunctions(streets, this.theme).forEach((junction) => {
         junction.userData = { ...junction.userData, kind: 'road', index: -1 }
         this.campusGroup.add(junction)
       })
@@ -841,7 +843,7 @@ export class CampusScene {
       group.add(structure)
       this.campusGroup.add(group)
     })
-    if (this.displayOptions.showFields !== false) buildFields(this.data, this.theme).forEach((o, index) => {
+    if (this.displayOptions.showFields !== false) buildFields(this.data, this.theme, this.displayOptions.showEditorAids === false).forEach((o, index) => {
       o.userData = { kind: 'field', index }
       this.baseClickableObjects.push(o)
       this.campusGroup.add(o)

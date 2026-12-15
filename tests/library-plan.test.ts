@@ -13,14 +13,14 @@ describe('石湖图书馆导览图', () => {
   const library = data.buildings[index]
   const floors = library.floors!
 
-  it('按九幅分图生成十一层，不把未知灰块当作通道', () => {
+  it('按九幅分图生成十一层，按分图分组留空，不建立导航连接', () => {
     expect(floors.map(f => f.rooms?.length)).toEqual([7,4,3,3,2,3,4,7,7,8,8])
     expect(new Set(floors.flatMap(f => f.rooms!.map(r => r.id))).size).toBe(56)
     expect(library.indoorSource).toBe('draft')
     for (const [i, floor] of floors.entries()) {
       expect(floor.name).toBe((i + 1) + 'F')
       const plan = resolveIndoorFloorPlan(data, index, i)!
-      expect(plan.openings).toEqual([])
+      expect(plan.openings).toHaveLength(i >= 7 ? 2 : i >= 4 ? 1 : 0)
       expect(plan.cores).toEqual([])
       expect(plan.portals).toEqual([])
       expect(plan.lowerSlabs).toHaveLength(i)

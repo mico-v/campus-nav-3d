@@ -1,3 +1,4 @@
+import { sportsColors, sportsPlans, type SportsPlan } from '../data/shihuSports'
 import * as THREE from 'three'
 import type { Building, CampusData, PoiMarker } from '../data/campusData'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -533,8 +534,35 @@ function fieldMarkingLine(points: [number, number][], material: THREE.LineBasicM
   )
 }
 
-export function buildFields(data: CampusData, theme: SceneThemeMode = 'light'): THREE.Object3D[] {
+function sportsMesh(plan: SportsPlan, dark: boolean, track: boolean) {
+  const group = new THREE.Group()
+  const baseY = track ? LAYER.field : LAYER.fieldSurface
+  const layers = new Map<string, THREE.BufferGeometry[]>()
+  for (const [i,area] of plan.areas.entries()) {
+    const color = sportsColors[area.surface][dark ? 1 : 0]
+    const layer = layers.get(color) ?? []
+    layer.push(flatPolygon(area.points).translate(0,baseY+i*.01,0))
+    layers.set(color,layer)
+  }
+  for (const [color,parts] of layers) {
+    const mesh = new THREE.Mesh(mergeGeometries(parts),new THREE.MeshBasicMaterial({color}))
+    parts.forEach(g => g.dispose())
+    group.add(mesh)
+  }
+  const lines = plan.lines.flatMap(line => line.slice(1).flatMap(([x,z],i) =>
+    [new THREE.Vector3(line[i][0],0,line[i][1]), new THREE.Vector3(x,0,z)]))
+  const markings = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),
+    new THREE.LineBasicMaterial({color:dark ? '#b7d5cf' : '#fffcf1'}))
+  markings.position.y = baseY + plan.areas.length*.01 + .01
+  group.add(markings)
+  return group
+}
+
+export function buildFields(data: CampusData, theme: SceneThemeMode = 'light', refine = false): THREE.Object3D[] {
+  const plans = refine && data.name?.includes('石湖') ? sportsPlans(data.fields) : undefined
   return data.fields.map((field) => {
+    const plan = plans?.get(field.id)
+    if (plan) return sportsMesh(plan,theme === 'dark',isTrackField(field))
     const group = new THREE.Group()
     const trackField = isTrackField(field)
     const darkFieldColor = trackField ? '#573224' : '#1d4430'

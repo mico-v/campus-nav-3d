@@ -2,6 +2,7 @@
  * M5-A：建筑详情字段的单一视图模型。
  * 列表项与详情面板都从这里取值，避免两处各写一套字段回落逻辑。
  */
+import { isLibraryPlan } from '../data/libraryPlan'
 import type { Building, CampusData } from '../data/campusData'
 import { indoorLevelsOf, type IndoorLevelOption } from './indoor-levels'
 
@@ -64,6 +65,7 @@ function entranceLevelOf(building: Building, levels: IndoorLevelOption[]): numbe
   if (entrance && typeof entrance.level === 'number' && levels.some((level) => level.level === entrance.level)) {
     return entrance.level
   }
+  if (isLibraryPlan(building)) return null
   return levels.length ? levels[0].level : null
 }
 
@@ -82,6 +84,7 @@ function entranceOf(building: Building, levels: IndoorLevelOption[]): string {
     }
     if (parts.length) return parts.join(' · ')
   }
+  if (isLibraryPlan(building)) return '位置待核验'
   if (levels.length) return `${levels[0].label} · 室内入口`
   return FALLBACK.entrance
 }

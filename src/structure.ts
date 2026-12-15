@@ -143,7 +143,7 @@ function list() {
 }
 function update(reframe=true) {
   el('structure').dataset.mode = mode
-  const { zones, unknown, unnamed } = libraryPanel(floor)
+  const { zones, openings, unnamed } = libraryPanel(floor)
   const sample = mode === 'hall' || mode === 'court'
   const stack = mode === 'stack'
   document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(b=>b.setAttribute('aria-pressed', String(mode===b.dataset.mode)))
@@ -165,14 +165,14 @@ function update(reframe=true) {
     el('viewname').textContent = !renderer ? '平面图 · 东向上' : stack ? '分层 · 点击楼板' : '单层 · 拖动旋转'
     el('legend').innerHTML = !renderer ? '当前设备使用二维示意' : stack ? '11 层 · 楼板间距已放大' :
       '<span><i></i>导览蓝区</span>' + (floor<=2?'<span><i class="orange"></i>导览橙区</span>':'') +
-      (unknown.length?'<span><i class="grey"></i>用途待核</span>':'')+'<span>俯视图东向上</span>'
-    el('foot').textContent = '示意模型 · 未测量。' + (floor===2?'总服务台为文字估位。':floor>=5?'灰块未标用途，未按洞口处理。':'留白处未推定通道。')
+      (openings.length?'<span><i class="atrium"></i>中庭示意</span>':'')+'<span>俯视图东向上</span>'
+    el('foot').textContent = '示意模型 · 未测量。' + (floor===2?'总服务台为文字估位。':floor>=8?'8–11 层双中庭待核。':floor>=5?'5–7 层单中庭待核。':'留白处未推定通道。')
     list()
     const active = el('floors').querySelector<HTMLElement>('[aria-pressed=true]')!
     el('floors').scrollLeft += active.getBoundingClientRect().left - el('floors').getBoundingClientRect().left - el('floors').clientWidth/2 + active.clientWidth/2
   }
   if (!renderer) {
-    stage.innerHTML = `<svg class="diagram" viewBox="0 0 380 230">${zones.map((z,i)=>`<polygon data-room="${i}" data-at="${floor}" points="${z.points.join(' ')}" fill="${selected===i?'#00736b':z.orange?'#ef9d5e':'#72c2d3'}"/>`).join('')}${unknown.map(p=>`<polygon fill="#99a3b0" points="${p.join(' ')}"/>`).join('')}${unnamed.map(p=>`<polygon fill="#efad76" points="${p.join(' ')}"/>`).join('')}</svg>`
+    stage.innerHTML = `<svg class="diagram" viewBox="0 0 380 230">${zones.map((z,i)=>`<polygon data-room="${i}" data-at="${floor}" points="${z.points.join(' ')}" fill="${selected===i?'#00736b':z.orange?'#ef9d5e':'#72c2d3'}"/>`).join('')}${openings.map(p=>`<polygon fill="none" stroke="#168681" stroke-width="2" stroke-dasharray="4 2" points="${p.join(' ')}"/>`).join('')}${unnamed.map(p=>`<polygon fill="#efad76" points="${p.join(' ')}"/>`).join('')}</svg>`
     return
   }
   if (model) {

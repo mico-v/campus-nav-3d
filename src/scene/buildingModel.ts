@@ -1,3 +1,4 @@
+import { pointInWorldPolygon } from './displayRules'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { Building } from '../data/campusData'
@@ -41,16 +42,19 @@ function edgeRotation(dx: number, dz: number): number {
   return -Math.atan2(dz, dx)
 }
 
-function outwardNormal(start: Vec2, end: Vec2, center: Vec2): Vec2 {
+// Signed winding keeps the windows on the exterior even at recessed walls.
+function winding(points: Vec2[]): number {
+  return Math.sign(points.reduce((a,[x,z],i) => {
+    const [u,v] = points[(i+1)%points.length]
+    return a+x*v-z*u
+  },0)) || 1
+}
+
+function outwardNormal(start: Vec2, end: Vec2, direction: number): Vec2 {
   const dx = end[0] - start[0]
   const dz = end[1] - start[1]
   const length = Math.hypot(dx, dz) || 1
-  let normal: Vec2 = [-dz / length, dx / length]
-  const midpoint: Vec2 = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]
-  if ((midpoint[0] - center[0]) * normal[0] + (midpoint[1] - center[1]) * normal[1] < 0) {
-    normal = [-normal[0], -normal[1]]
-  }
-  return normal
+  return [direction * dz / length, -direction * dx / length]
 }
 
 function mergeBoxes(parts: BoxPart[], material: THREE.Material, role: string): THREE.Mesh | null {
@@ -123,6 +127,7 @@ function addFacadeDetail(group: THREE.Group, building: Building, height: number,
   const floorHeight = usableHeight / inferredFloors
   const windows: BoxPart[] = []
   const trims: BoxPart[] = []
+  const direction = winding(points)
 
   for (let pointIndex = 0; pointIndex < points.length; pointIndex += 1) {
     const start = points[pointIndex]
@@ -132,7 +137,7 @@ function addFacadeDetail(group: THREE.Group, building: Building, height: number,
     const length = Math.hypot(dx, dz)
     if (length < 5.5) continue
     const rotationY = edgeRotation(dx, dz)
-    const normal = outwardNormal(start, end, center)
+    const normal = outwardNormal(start, end, direction)
     const centerX = (start[0] + end[0]) / 2 - center[0]
     const centerZ = (start[1] + end[1]) / 2 - center[1]
 
@@ -222,7 +227,7 @@ function addEntrance(group: THREE.Group, building: Building, height: number, the
   const dx = end[0] - start[0]
   const dz = end[1] - start[1]
   const rotationY = edgeRotation(dx, dz)
-  const normal = outwardNormal(start, end, building.position)
+  const normal = outwardNormal(start, end, winding(points))
   const centerX = start[0] + dx * entranceEdge.ratio - building.position[0]
   const centerZ = start[1] + dz * entranceEdge.ratio - building.position[1]
   const entranceWidth = Math.min(11, Math.max(5, length * 0.28))
@@ -300,7 +305,11 @@ function addRoof(group: THREE.Group, building: Building, height: number, selecte
     roughness: 0.82,
   })
 
-  if (building.category === 'dorm' || building.category === 'canteen') {
+  const rectangular = points.length === 4 && points.every(([x,z],i) => {
+    const [u,v] = points[(i+1)%4]
+    return Math.abs(u-x)<.01 || Math.abs(v-z)<.01
+  })
+  if (rectangular && (building.category === 'dorm' || building.category === 'canteen')) {
     const longX = width >= depth
     const roofWidth = (longX ? width : depth) + 2.2
     const roofDepth = (longX ? depth : width) + 2.2
@@ -365,7 +374,11 @@ function addRoof(group: THREE.Group, building: Building, height: number, selecte
       z: centerZ + (index % 2 === 0 ? -1 : 1) * depth * 0.14,
     })
   }
-  const unitMesh = mergeBoxes(units, unitMaterial, 'building-roof-unit')
+  const supported = units.filter(unit => [-1,1].every(dx => [-1,1].every(dz =>
+    pointInWorldPolygon([building.position[0]+unit.x+dx*unit.width/2,
+      building.position[1]+unit.z+dz*unit.depth/2],points))))
+  const unitMesh = mergeBoxes(supported, unitMaterial, 'building-roof-unit')
+  if (!unitMesh) unitMaterial.dispose()
   if (unitMesh) group.add(unitMesh)
 
   if (building.category === 'library') {
