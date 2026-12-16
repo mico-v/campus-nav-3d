@@ -59,6 +59,20 @@ function outwardNormal(start: Vec2, end: Vec2, direction: number): Vec2 {
 
 function mergeBoxes(parts: BoxPart[], material: THREE.Material, role: string): THREE.Mesh | null {
   if (!parts.length) return null
+  // Reuse a single cube for repeated wall parts instead of building and
+  // merging thousands of temporary geometries at every theme switch.
+  if (role === 'building-window' || role === 'building-trim') {
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), material, parts.length)
+    const matrix = new THREE.Matrix4()
+    const scale = new THREE.Vector3()
+    parts.forEach((part, index) => {
+      matrix.makeRotationY(part.rotationY ?? 0)
+      matrix.scale(scale.set(part.width, part.height, part.depth))
+      mesh.setMatrixAt(index, matrix.setPosition(part.x, part.y, part.z))
+    })
+    mesh.userData = { role }
+    return mesh
+  }
   const geometries = parts.map((part) => {
     const geometry = new THREE.BoxGeometry(part.width, part.height, part.depth)
     if (part.rotationY) geometry.rotateY(part.rotationY)
@@ -141,6 +155,27 @@ function addFacadeDetail(group: THREE.Group, building: Building, height: number,
     const centerX = (start[0] + end[0]) / 2 - center[0]
     const centerZ = (start[1] + end[1]) / 2 - center[1]
 
+    // Glazed stair bays break up long wings without a custom facade.
+    if (!authoredAboveGroundFloors && length > 64 && height > 15 &&
+      (building.category === 'academic' || building.category === 'admin')) {
+      for (const t of length > 110 ? [-.27, .27] : [.22]) {
+        const bay = (along: number, out: number, y: number, width: number, depth: number, h: number) => ({
+          x: centerX + dx * (t + along / length) + normal[0] * out,
+          z: centerZ + dz * (t + along / length) + normal[1] * out,
+          y, width, depth, height: h, rotationY,
+        })
+        windows.push(bay(0, 1.05, height / 2, 9, 2.2, height))
+        trims.push(bay(0, 1.4, height + .4, 12, 4.4, .9))
+        for (const side of [-1, 1]) {
+          trims.push(bay(4.65 * side, 1.4, height / 2, 1.1, 3, height))
+          trims.push(bay(1.4 * side, 2.2, height / 2, .22, .38, height))
+        }
+        for (let i = 1; i < inferredFloors; i++) {
+          trims.push(bay(0, 2.2, 1.1 + i * floorHeight, 9, .46, .36))
+        }
+      }
+    }
+
     // Ground-level architectural plinth band
     if (height >= 7) {
       trims.push({
@@ -159,8 +194,8 @@ function addFacadeDetail(group: THREE.Group, building: Building, height: number,
       if (y + 0.7 > height - 0.5) break
       trims.push({
         width: Math.max(2, length - 0.6),
-        height: 0.24,
-        depth: 0.2,
+        height: .34,
+        depth: 1.04,
         x: centerX + normal[0] * 0.12,
         y: Math.min(height - 0.45, 1.1 + (floor + 1) * floorHeight),
         z: centerZ + normal[1] * 0.12,
@@ -170,12 +205,17 @@ function addFacadeDetail(group: THREE.Group, building: Building, height: number,
       const bayPitch = building.category === 'dorm' ? 6.8 : 8.5
       const divisions = Math.max(1, Math.floor((length - 3) / bayPitch))
       const sectionLength = length / divisions
-      const windowWidth = Math.max(1.8, Math.min(5.2, sectionLength * 0.58))
-      const windowHeight = Math.min(floorHeight * 0.52, building.category === 'dorm' ? 1.45 : 1.75)
+      const windowWidth = Math.max(1.8, Math.min(7.2, sectionLength * 0.73))
+      const windowHeight = floorHeight * (building.category === 'dorm' ? .54 : .6)
       for (let section = 0; section < divisions; section += 1) {
         const along = sectionLength * (section + 0.5) - length / 2
         const x = centerX + (dx / length) * along + normal[0] * 0.18
         const z = centerZ + (dz / length) * along + normal[1] * 0.18
+        // Glazing bars create relief at close range. They share the trim batch.
+        if (windowWidth >= 4) trims.push({
+          width: .18, depth: .17, height: windowHeight,
+          x: x+normal[0]*.14, y, z: z+normal[1]*.14, rotationY,
+        })
         windows.push({
           width: windowWidth,
           height: windowHeight,

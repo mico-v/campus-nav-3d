@@ -61,6 +61,20 @@ try {
     assert.ok(m.canvas.height / m.height >= (label === 'expanded' ? 0.38 : 0.54))
   }
 
+  // Exercise the projected footprint and actual CSS at two camera distances.
+  await page.goto(base + '/demo.html?view=3d')
+  const c4 = page.locator('.building-label[aria-label="C4教学楼"]')
+  await page.waitForFunction(() => document.querySelector('.building-label[aria-label="C4教学楼"]')?.style.opacity === '1')
+  const homeSize = await c4.evaluate(el => parseFloat(getComputedStyle(el).fontSize))
+  await page.locator('#fit-camera').tap()
+  await page.waitForFunction(() => document.querySelector('.building-label[aria-label="C4教学楼"]')?.textContent === 'C4')
+  assert.ok(await c4.evaluate(el => parseFloat(getComputedStyle(el).fontSize)) < homeSize)
+  await page.locator('#reset-camera').tap()
+  await page.waitForFunction(size => {
+    const el = document.querySelector('.building-label[aria-label="C4教学楼"]')
+    return el.style.opacity === '1' && parseFloat(getComputedStyle(el).fontSize) === size
+  }, homeSize)
+
   await page.goto(base + '/demo.html?view=3d&building=place-32')
   await page.locator('#place-enter').waitFor()
   await page.locator('#detail-close').tap()

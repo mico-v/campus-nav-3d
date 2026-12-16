@@ -1,3 +1,5 @@
+import { aprons, gardens, skyline } from './shihu-landscape'
+import { buildingCaption } from '../ui/map-labels'
 import { campusStreets } from '../data/shihuGeometry'
 import { isLibraryPlan } from '../data/libraryPlan'
 import { exterior, pointOnly } from '../data/shihu'
@@ -88,12 +90,10 @@ export interface CameraOrientation {
 
 interface BuildingLabelEntry {
   buildingIndex: number
-  buildingId: string
   name: string
   tier: 1 | 2 | 3
-  hasIndoor: boolean
+  corners: [number,number][]
   worldPosition: [number, number, number]
-  widthEstimate: number
   element: HTMLElement
 }
 
@@ -159,7 +159,7 @@ export class CampusScene {
   private baseClickableObjects: THREE.Object3D[] = []
   private buildingLabels: BuildingLabelEntry[] = []
   private indoorLabels: IndoorLabelEntry[] = []
-  private labelObstacle: { x: number; y: number; width: number; height: number } | null = null
+  private labelObstacles: Array<{ x: number; y: number; width: number; height: number }> = []
   private indoorCutaway: BuiltIndoorCutaway | null = null
   private indoorState: { buildingIndex: number; level: number; pickedRoomId: string | null } | null = null
   private flattenCurrent = 1
@@ -251,7 +251,7 @@ export class CampusScene {
     this.keyLight = new THREE.DirectionalLight(pal.keyLight, pal.keyIntensity)
     this.keyLight.position.set(-280, 420, 180)
     this.keyLight.castShadow = false
-    this.scene.add(this.keyLight)
+    this.scene.add(this.keyLight,this.keyLight.target)
     this.fillLight = new THREE.DirectionalLight(pal.fillLight, pal.fillIntensity)
     this.fillLight.position.set(260, 180, -240)
     this.scene.add(this.fillLight)
@@ -380,7 +380,7 @@ export class CampusScene {
         for (const item of materials) {
           if (!(item instanceof THREE.MeshStandardMaterial)) continue
           if (role === 'building-body') {
-            item.color.set(buildingColor(building, selected, this.theme))
+            item.color.set(buildingColor(this.shihuMap ? skyline(building) : building, selected, this.theme))
             item.emissive.set(selected ? pal.selected : '#000000')
             item.emissiveIntensity = selected ? 0.2 : 0
           } else if (role === 'building-roof') {
@@ -538,6 +538,7 @@ export class CampusScene {
   }
 
   private applyFlattenFactor(factor: number): void {
+    if (factor === 1 && this.flattenCurrent !== 1 && this.keyLight.castShadow) this.renderer.shadowMap.needsUpdate = true
     this.flattenCurrent = factor
     const activeIndoorIdx = this.indoorState?.buildingIndex ?? -1
     this.buildingObjects.forEach((group, idx) => {
@@ -805,7 +806,33 @@ export class CampusScene {
     const bounds = { ...rawBounds, width: rawBounds.width + 280, depth: rawBounds.depth + 280 }
     this.campusSize = Math.max(rawBounds.width, rawBounds.depth)
     if (this.displayOptions.showEditorAids !== false) this.buildEditorAids(rawBounds)
-    this.campusGroup.add(buildGround(bounds, this.theme))
+    const ground = buildGround(bounds,this.theme)
+    this.scene.fog = null
+    const sun = this.shihuMap && this.theme === 'light'
+    this.renderer.shadowMap.enabled = sun
+    this.keyLight.castShadow = sun
+    this.keyLight.intensity = sun ? 2.1 : SCENE_PALETTE[this.theme].keyIntensity
+    this.hemiLight.intensity = sun ? 1.34 : SCENE_PALETTE[this.theme].hemiIntensity
+    if (this.shihuMap) {
+      ground.scale.set(3,4,1)
+      if (ground.material instanceof THREE.MeshStandardMaterial) {
+        ground.material.color.set(sun ? '#a1bf89' : '#132d27')
+      }
+      ground.receiveShadow = sun
+      this.scene.fog = new THREE.Fog(SCENE_PALETTE[this.theme].background,600,1600)
+      if (sun) {
+        this.renderer.shadowMap.type = THREE.PCFShadowMap
+        this.renderer.shadowMap.autoUpdate = false
+        this.renderer.shadowMap.needsUpdate = true
+        const shadow = this.keyLight.shadow
+        shadow.mapSize.set(1536,1536)
+        shadow.normalBias = .42
+        shadow.bias = -.0003
+        Object.assign(shadow.camera,{left:-380,right:380,bottom:-380,top:380,near:10,far:1540})
+        shadow.camera.updateProjectionMatrix()
+      }
+    }
+    this.campusGroup.add(ground)
     if (this.displayOptions.showZones !== false) buildZones(this.data, this.theme).forEach((o, index) => {
       o.userData = { kind: 'zone', index }
       this.baseClickableObjects.push(o)
@@ -850,18 +877,24 @@ export class CampusScene {
     })
     if (this.displayOptions.showBuildings !== false) {
       this.data.buildings.forEach((b, index) => {
-        const display = this.displayOptions.showEditorAids === false && this.data.name?.includes('石湖')
+        const display = this.shihuMap
         if (display && pointOnly(b)) return
-        const model = display ? exterior(b) : b
+        const shell = display ? exterior(b) : b
+        const model = display ? skyline(shell) : b
         const mesh = buildBuilding(model, index === this.selectedIndex, this.theme)
-        if (display) configureDetail(mesh, b, model !== b)
+        if (display) configureDetail(mesh,model,shell !== b)
         this.buildingObjects.set(index, mesh)
         mesh.traverse((child) => {
+          if (sun && child instanceof THREE.Mesh) {
+            child.castShadow = child.userData.role === 'building-body' || child.userData.role === 'building-roof'
+            child.receiveShadow = child.castShadow
+          }
           child.userData = { ...child.userData, kind: 'building', index }
           if (child instanceof THREE.Mesh) this.baseClickableObjects.push(child)
         })
         this.campusGroup.add(mesh)
       })
+      if (this.shihuMap) this.campusGroup.add(aprons(this.data.buildings,this.theme === 'dark'))
       this.buildBuildingRoofLabels()
     }
     if (this.displayOptions.showPois !== false) {
@@ -883,7 +916,10 @@ export class CampusScene {
       this.data.name?.includes('石湖') && this.data.buildings.some(b => b.id === 'place-02' && b.name === '二号门')) {
       this.campusGroup.add(avenueLamps(this.theme === 'dark'))
     }
-    if (this.displayOptions.showTrees !== false) buildTrees(this.data, this.theme).forEach((o) => this.campusGroup.add(o))
+    if (this.displayOptions.showTrees !== false) {
+      const landscaped = this.shihuMap ? { ...this.data, trees: gardens(this.data) } : this.data
+      buildTrees(landscaped,this.theme).forEach(o=>this.campusGroup.add(o))
+    }
 
     // 若当前处于室内 3D 剖切态（如在室内模式切换日夜主题），保留并重建当前层剖切
     if (this.indoorState) {
@@ -918,8 +954,8 @@ export class CampusScene {
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = `map-label building-label tier-${tier}${hasIndoor ? ' has-indoor' : ''}${index === this.selectedIndex ? ' is-selected' : ''}`
-      const badgeText = hasIndoor ? ` · ${b.floors!.length}层3D` : ''
-      btn.textContent = `${name}${badgeText}`
+      btn.textContent = name
+      btn.setAttribute('aria-label',name)
       if (typeof btn.addEventListener === 'function') {
         btn.addEventListener('click', (ev) => {
           ev.stopPropagation?.()
@@ -929,12 +965,10 @@ export class CampusScene {
       this.labelLayer.appendChild(btn)
       this.buildingLabels.push({
         buildingIndex: index,
-        buildingId: b.id,
         name,
         tier,
-        hasIndoor,
-        worldPosition: [b.position[0], b.height + 2.6, b.position[1]],
-        widthEstimate: Math.max(58, btn.textContent.length * 12 + 20),
+        corners: buildingPolygon(this.shihuMap ? exterior(b) : b),
+        worldPosition: [b.position[0], this.shihuMap ? skyline(b).height+6 : b.height+2.6, b.position[1]],
         element: btn,
       })
     })
@@ -1140,6 +1174,7 @@ export class CampusScene {
       this.campusGroup.remove(child)
       child.traverse((node) => {
         if (node instanceof THREE.Mesh || node instanceof THREE.Line) {
+          if (node instanceof THREE.InstancedMesh) node.dispose()
           node.geometry.dispose()
           const m = node.material
           if (Array.isArray(m)) m.forEach((mm) => mm.dispose())
@@ -1168,6 +1203,25 @@ export class CampusScene {
     }
   }
 
+  private get shihuMap(): boolean {
+    return this.displayOptions.showEditorAids === false && !!this.data?.name?.includes('石湖')
+  }
+
+  // Start within the teaching quarter. The full-campus command still frames
+  // every district, and the editor retains its original camera.
+  setHomeCamera(options?: CameraMotionOptions): void {
+    const anchor = this.shihuMap && this.data.buildings.find(b => b.id === 'place-32' && b.name === 'C5教学楼')
+    if (!anchor) return this.setOverviewCamera(options)
+    const [x,z] = anchor.position
+    const portrait = this.camera.aspect < 1
+    const target = new THREE.Vector3(x+6, 15, z+(portrait ? 19 : 6))
+    const offset = new THREE.Vector3(.53,.54,.81).normalize().multiplyScalar(portrait ? 319 : 478)
+    this.controls.maxDistance = Math.max(4200, this.campusSize * 3)
+    this.camera.far = this.controls.maxDistance + this.campusSize
+    this.camera.updateProjectionMatrix()
+    this.flyTo(target.clone().add(offset), target, { animate: options?.animate ?? false, durationMs: 720 })
+  }
+
   setOverviewCamera(options?: CameraMotionOptions): void {
     if (!this.data) return
     const prevPos = this.camera.position.clone()
@@ -1179,13 +1233,16 @@ export class CampusScene {
     const target = new THREE.Vector3(rawBounds.center[0], 0, rawBounds.center[1])
     const viewportAspect = this.host.clientWidth / Math.max(1, this.host.clientHeight)
     const portrait = viewportAspect < 0.9
-    const viewDirection = portrait
+    // Use the long edge of a phone for the east-west axis in the full map.
+    const viewDirection = portrait && this.shihuMap
+      ? new THREE.Vector3(-.27, .96, 0)
+      : portrait
       ? new THREE.Vector3(-0.98, 0.34, 0.06)
       : new THREE.Vector3(-0.62, 0.36, 0.62)
     viewDirection.normalize()
     const halfWidth = rawBounds.width / 2 + (portrait ? 20 : 40)
     const halfDepth = rawBounds.depth / 2 + (portrait ? 20 : 40)
-    const maxHeight = Math.max(12, ...this.data.buildings.map((building) => building.height)) + 8
+    const maxHeight = Math.max(12, ...this.data.buildings.map(b => this.shihuMap ? skyline(b).height : b.height)) + 8
     const framingPoints: THREE.Vector3[] = []
     for (const y of [0, maxHeight]) {
       for (const x of [rawBounds.center[0] - halfWidth, rawBounds.center[0] + halfWidth]) {
@@ -1266,15 +1323,20 @@ export class CampusScene {
   focusBuilding(index: number, options?: CameraMotionOptions): void {
     const b = this.data.buildings[index]
     if (!b) return
-    const target = new THREE.Vector3(b.position[0], Math.max(5, b.height * 0.42), b.position[1])
+    const visibleHeight = this.shihuMap ? skyline(b).height : b.height
+    const target = new THREE.Vector3(b.position[0], Math.max(5, visibleHeight * .45), b.position[1])
     const footprintSize = Math.max(b.size[0], b.size[1])
-    const dist = Math.min(340, Math.max(46, footprintSize * 1.45 + b.height * 2.15))
+    const dist = this.shihuMap
+      ? Math.max(62, footprintSize * (this.compactMap ? 1.56 : 1.38) + b.height * .6)
+      : Math.min(340, Math.max(46, footprintSize * 1.45 + b.height * 2.15))
     this.controls.minDistance = 8
     this.controls.maxDistance = Math.max(this.controls.maxDistance, dist * 4, 1800)
     this.controls.maxPolarAngle = Math.PI / 2.06
 
-    const azimuth = this.buildingAzimuth(b)
-    const pitchRad = (39 * Math.PI) / 180
+    const azimuth = this.shihuMap && b.id === 'place-05'
+      ? 1.04
+      : this.buildingAzimuth(b) - (this.shihuMap ? .34 : 0)
+    const pitchRad = ((this.shihuMap ? 25 : 39) * Math.PI) / 180
     const horiz = Math.cos(pitchRad) * dist
     const vert = Math.sin(pitchRad) * dist
     const pos = new THREE.Vector3(
@@ -1316,12 +1378,12 @@ export class CampusScene {
     return this.displayOptions.showEditorAids === false && this.host.clientWidth < 960
   }
 
-  resize(overlay?: HTMLElement): void {
-    this.labelObstacle = null
-    if (overlay) {
+  resize(...overlays: HTMLElement[]): void {
+    this.labelObstacles = []
+    for (const overlay of overlays) {
       const map = this.host.getBoundingClientRect()
       const { left, top, width, height } = overlay.getBoundingClientRect()
-      this.labelObstacle = { x: left - map.left + width / 2, y: top - map.top + height / 2, width, height }
+      if (width && height) this.labelObstacles.push({ x: left - map.left + width / 2, y: top - map.top + height / 2, width, height })
     }
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight)
     // 地图页的画布由 CSS 填充网格，保留 dvh 换算产生的小数像素。
@@ -1375,6 +1437,27 @@ export class CampusScene {
         if (group.visible) updateDetail(group,this.camera,() => this.onFrameRequest?.())
       }
     }
+    const fog = this.scene.fog
+    if (fog instanceof THREE.Fog) {
+      const dist = this.camera.position.distanceTo(this.controls.target)
+      fog.near = dist*1.1+80
+      fog.far = fog.near+Math.max(720,dist*.85)
+      // Reuse a local shadow map between camera movements. No shadow pass per frame.
+      if (this.keyLight.castShadow) {
+        const target = this.controls.target
+        const lightCenter = this.keyLight.target.position
+        if (this.flattenCurrent !== 1 || this.indoorState) {
+          this.keyLight.shadow.intensity = 0
+        } else {
+          this.keyLight.shadow.intensity = THREE.MathUtils.clamp((1150-dist)/550,0,.8)
+          if (target.distanceTo(lightCenter)>100 || this.renderer.shadowMap.needsUpdate) {
+            lightCenter.copy(target)
+            this.keyLight.position.set(-395,525,295).add(target)
+            this.renderer.shadowMap.needsUpdate = true
+          }
+        }
+      }
+    }
     this.renderer.render(this.scene, this.camera)
     this.updateLabels()
     const info = this.renderer.info
@@ -1402,14 +1485,13 @@ export class CampusScene {
     if (!w || !h) return
     const showAll = this.displayOptions.showLabels !== false
     const distance = this.camera.position.distanceTo(this.controls.target)
-    const ratio = distance / Math.max(1, this.campusSize)
     const level = poiDisplayLevel(distance, this.campusSize)
     const fovRad = (this.camera.fov * Math.PI) / 180
     const metersPerPx = (2 * Math.tan(fovRad / 2) * Math.max(1, distance)) / Math.max(1, h)
     const placed: Array<{ x: number; y: number; width: number; height: number }> = []
 
     const compact = this.compactMap
-    if (this.labelObstacle) placed.push(this.labelObstacle)
+    placed.push(...this.labelObstacles)
     const tryPlace = (
       el: HTMLElement,
       x: number,
@@ -1419,7 +1501,7 @@ export class CampusScene {
       eligible: boolean,
       forceNoCollide = false,
     ): void => {
-      const inside = compact
+      const inside = compact || this.shihuMap
         ? x >= width / 2 && x <= w - width / 2 && y >= height / 2 && y <= h - height / 2
         : x >= -70 && x <= w + 70 && y >= -24 && y <= h + 24
       const clashes = !forceNoCollide && placed.some(
@@ -1472,52 +1554,65 @@ export class CampusScene {
 
     // 2. 分级建筑屋顶铭牌（Tier 1 室内/核心地标全览可见，Tier 2 中景展开，Tier 3 近景展开）
     const activeIndoorBuilding = this.indoorState?.buildingIndex ?? -1
-    const rankedBuildings = this.buildingLabels
-      .map((entry) => {
-        const [wx, wy, wz] = entry.worldPosition
-        const flattenedY = entry.buildingIndex === activeIndoorBuilding
-          ? wy
-          : LAYER.building + (wy - LAYER.building) * this.flattenCurrent
-        this.tempVector.set(wx, flattenedY, wz).project(this.camera)
-        const selectedBoost = entry.buildingIndex === this.selectedIndex ? -1 : 0
-        return {
-          entry,
-          depth: this.tempVector.z,
-          priority: selectedBoost + entry.tier,
-          x: ((this.tempVector.x + 1) / 2) * w,
-          y: ((-this.tempVector.y + 1) / 2) * h,
-        }
-      })
-      .sort((a, b) => a.priority - b.priority || a.depth - b.depth)
+    const rankedBuildings = this.buildingLabels.map(entry => {
+      const [wx,wy,wz] = entry.worldPosition
+      const y = LAYER.building + (wy-LAYER.building)*this.flattenCurrent
+      const selected = entry.buildingIndex === this.selectedIndex
+      const b = this.data.buildings[entry.buildingIndex]
+      // Project the actual roof corners, including oblique and concave walls.
+      // Using the camera-to-target range would give every depth the same size.
+      let left = Infinity, right = -Infinity
+      for (const [x,z] of entry.corners) {
+        const p = this.tempVector.set(x,y,z).project(this.camera)
+        if (p.z < -1 || p.z >= 1) continue
+        left = Math.min(left,p.x)
+        right = Math.max(right,p.x)
+      }
+      // A distant wide wing should not get the same prominence as a close tower.
+      const baseY = this.tempVector.set(wx,LAYER.building,wz).project(this.camera).y
+      const roofY = this.tempVector.set(wx,y,wz).project(this.camera).y
+      const width = Math.max(0,(right-left)*w/2)
+      const span = Math.min(width, width*.52 + Math.abs(roofY-baseY)*h*.98)
+      const landmark = b.category === 'gate' || b.category === 'library' || /^C4教学楼$|^行政楼$|^体育馆2$/.test(b.name)
+      const caption = buildingCaption(entry.name,span,b.floors?.length ?? 0,selected,landmark)
+      const p = this.tempVector.set(wx,y,wz).project(this.camera)
+      return { entry,caption,selected,depth:p.z, x:(1+p.x)*w/2,y:(1-p.y)*h/2,
+        priority:selected ? -1 : landmark ? 0 : entry.tier }
+    }).sort((a,b) => a.priority-b.priority || a.depth-b.depth)
 
     let placedBuildings = 0
-    const buildingBudget = this.indoorState ? 8 : Math.max(12, level.maxLabels)
+    const buildingBudget = this.indoorState ? 3 : compact ? 8 : 15
     for (const item of rankedBuildings) {
-      const hiddenByCutaway = item.entry.buildingIndex === activeIndoorBuilding
-      const tierAllowed = item.entry.buildingIndex === this.selectedIndex
-        || item.entry.tier === 1
-        || (item.entry.tier === 2 && ratio <= 0.76)
-        || (item.entry.tier === 3 && ratio <= 0.42)
-      const inFrustum = item.depth < 1 && item.depth > -1
-      const eligible = !hiddenByCutaway && tierAllowed && inFrustum && placedBuildings < buildingBudget
+      const {entry,caption,selected} = item
+      const btn = entry.element
+      const eligible = entry.buildingIndex !== activeIndoorBuilding && caption.visible &&
+        item.depth > -1 && item.depth < 1 && placedBuildings < buildingBudget
+      if (eligible) {
+        if (btn.textContent !== caption.text) btn.textContent = caption.text
+        btn.style.fontSize = caption.font.toFixed(1)+'px'
+      }
       const before = placed.length
-      tryPlace(item.entry.element, item.x, item.y, item.entry.widthEstimate, 24, eligible)
-      if (placed.length > before) placedBuildings += 1
+      const x = selected && item.x >= 0 && item.x <= w
+        ? THREE.MathUtils.clamp(item.x,caption.width/2,w-caption.width/2) : item.x
+      tryPlace(btn,x,item.y,caption.width,caption.height,eligible)
+      if (placed.length > before) placedBuildings++
     }
 
     // 3. 室外地标 / 校门 / 服务 POI 标签（共用同一张碰撞表，彻底消除叠字）
+    const poiFont = THREE.MathUtils.clamp(13 - distance / 860, 10, 13)
     const rankedPois = this.labels.map((t) => {
       this.tempVector.set(t.marker.position[0], Math.max(t.marker.position[1], 7.2), t.marker.position[2]).project(this.camera)
       const kindPriority = t.marker.kind === 'landmark' ? 0 : t.marker.kind === 'gate' ? 1 : 2
-      const width = Math.max(58, t.marker.name.length * 13 + 20)
+      const width = Math.max(48, t.marker.name.length * poiFont + 20)
       return { t, depth: this.tempVector.z, kindPriority, width, x: ((this.tempVector.x + 1) / 2) * w, y: ((-this.tempVector.y + 1) / 2) * h }
     }).sort((a, b) => a.kindPriority - b.kindPriority || a.depth - b.depth)
 
     for (const [rank, r] of rankedPois.entries()) {
-      const visible = rank < level.maxLabels && r.depth < 1 && r.depth > -1
-      const inside = r.x >= -80 && r.x <= w + 80 && r.y >= -30 && r.y <= h + 30
-      const clashes = placed.some((p) => Math.abs(p.x - r.x) < (p.width + r.width) / 2 + 8 && Math.abs(p.y - r.y) < 28)
+      const visible = rank < Math.min(6,level.maxLabels) && (!compact || !this.indoorState) && r.depth < 1 && r.depth > -1
+      const inside = r.x >= r.width / 2 && r.x <= w - r.width / 2 && r.y >= 12 && r.y <= h - 12
+      const clashes = placed.some((p) => Math.abs(p.x - r.x) < (p.width + r.width) / 2 + 8 && Math.abs(p.y - r.y) < (p.height + 24) / 2 + 5)
       const show = showAll && visible && inside && !clashes
+      if (show) r.t.element.style.fontSize = poiFont.toFixed(1) + 'px'
       r.t.element.style.opacity = show ? '1' : '0'
       r.t.element.style.pointerEvents = 'none'
       r.t.element.style.transform = `translate(${r.x}px, ${r.y}px) translate(-50%, -50%)`

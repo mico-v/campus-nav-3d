@@ -34,6 +34,7 @@ export function updateDetail(group: THREE.Group, camera: THREE.Camera, frame: ()
       return
     }
     scene.name = 'shihu-detail'
+    scene.traverse(obj => { if (obj instanceof THREE.Mesh) obj.receiveShadow = true })
     scene.visible = group.userData.lod === 2
     scene.scale.y = group.userData.detailScale
     group.add(scene)
@@ -45,7 +46,7 @@ export function configureDetail(group: THREE.Group, building: Building, referenc
   const gate = building.category === 'gate'
   if (!reference && !gate) return
   group.userData.detailFile = files[building.id]
-  group.userData.detailScale = gate ? 1 : building.height / 20
+  group.userData.detailScale = gate ? 1 : building.height / 40
   if (building.id === 'place-02') group.rotation.y = Math.PI / 2
 }
 

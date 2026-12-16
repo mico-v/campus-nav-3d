@@ -637,14 +637,19 @@ export function buildTrees(data: CampusData, theme: SceneThemeMode = 'light'): T
   const crownGeometry = new THREE.IcosahedronGeometry(4.7, 1)
   const upperCrownGeometry = new THREE.IcosahedronGeometry(3.3, 1)
   const trunks = new THREE.InstancedMesh(trunkGeometry, new THREE.MeshStandardMaterial({ color: theme === 'dark' ? '#4a3522' : '#9a6a3c', roughness: 1 }), data.trees.length)
-  const crowns = new THREE.InstancedMesh(crownGeometry, new THREE.MeshStandardMaterial({ color: theme === 'dark' ? '#234a34' : '#5ba46b', roughness: 1 }), data.trees.length)
-  const upperCrowns = new THREE.InstancedMesh(upperCrownGeometry, new THREE.MeshStandardMaterial({ color: theme === 'dark' ? '#2c5b3e' : '#74b97c', roughness: 1 }), data.trees.length)
+  const crowns = new THREE.InstancedMesh(crownGeometry, new THREE.MeshStandardMaterial({ color: theme === 'dark' ? '#234a34' : '#ffffff', roughness: 1 }), data.trees.length)
+  const upperCrowns = new THREE.InstancedMesh(upperCrownGeometry, new THREE.MeshStandardMaterial({ color: theme === 'dark' ? '#2c5b3e' : '#ffffff', roughness: 1 }), data.trees.length)
   const matrix = new THREE.Matrix4()
   const quaternion = new THREE.Quaternion()
   const position = new THREE.Vector3()
   const scale = new THREE.Vector3()
   data.trees.forEach(([x, z], index) => {
     const variation = 0.82 + ((Math.abs(Math.round(x * 7 + z * 13)) % 9) / 20)
+    if (theme === 'light') {
+      const tone = Math.abs(Math.round(x * 13 - z*7)) % 5
+      crowns.setColorAt(index,new THREE.Color(['#699454','#417960','#47774d','#86a854','#5d8953'][tone]))
+      upperCrowns.setColorAt(index,new THREE.Color(['#97b857','#62a272','#70a253','#b4c861','#7eac6c'][tone]))
+    }
     position.set(x, 3, z)
     scale.set(variation, variation, variation)
     matrix.compose(position, quaternion, scale)
@@ -661,6 +666,8 @@ export function buildTrees(data: CampusData, theme: SceneThemeMode = 'light'): T
   trunks.instanceMatrix.needsUpdate = true
   crowns.instanceMatrix.needsUpdate = true
   upperCrowns.instanceMatrix.needsUpdate = true
+  crowns.castShadow = true
+  upperCrowns.castShadow = true
   group.add(trunks, crowns, upperCrowns)
   return [group]
 }

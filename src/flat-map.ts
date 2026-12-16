@@ -1,3 +1,4 @@
+import { buildingCaption } from './ui/map-labels'
 import { campusStreets } from './data/shihuGeometry'
 import { sportsColors, sportsPlans } from './data/shihuSports'
 import { getDisplayRoads } from './scene/displayRules'
@@ -80,7 +81,7 @@ app.innerHTML = `
           : `<rect x="${round(x - 7)}" y="${round(z - 7)}" width="14" height="14" />`
         return `<g data-place="${i}" data-category="${esc(b.category)}"><title>${esc(b.name)}</title>${shape}</g>`
       }).join('')}</g>
-      <g class="flat-labels" aria-hidden="true">${data.buildings.filter((b) => b.category === 'gate' || b.category === 'library' || /^C[456]教学楼$|^教学2楼$|^(二|三)食堂$|^音乐厅$|^行政楼$|^塔影阁$/.test(b.name)).map((b) => `<text x="${round(b.position[0])}" y="${round(b.position[1])}">${esc(b.name)}</text>`).join('')}</g>
+      <g class="flat-labels" aria-hidden="true">${data.buildings.filter((b) => b.category === 'gate' || b.category === 'library' || /^C[456]教学楼$|^教学2楼$|^(二|三)食堂$|^音乐厅$|^行政楼$|^塔影阁$/.test(b.name)).map((b) => `<text data-index="${data.buildings.indexOf(b)}" x="${round(b.position[0])}" y="${round(b.position[1])}">${esc(b.name)}</text>`).join('')}</g>
       <g id="flat-route" aria-hidden="true"></g>
     </svg>
     <div class="flat-controls" role="group" aria-label="地图缩放">
@@ -148,7 +149,14 @@ const setBox = (next: Box): void => {
   for (const label of svg.querySelectorAll<SVGTextElement>('.flat-labels text')) {
     const x = Number(label.getAttribute('x'))/scale
     const z = Number(label.getAttribute('y'))/scale
-    const w = (label.textContent?.length ?? 4)*6.5
+    const index = Number(label.dataset.index)
+    const b = data.buildings[index]
+    const cap = buildingCaption(b.name,Math.max(...b.size)/scale,0,index===selectedIndex,
+      b.category==='gate' || b.category==='library' || /^C4教学楼$|^行政楼$/.test(b.name))
+    if (!cap.visible) { label.style.visibility = 'hidden'; continue }
+    label.style.fontSize = round(cap.font*scale)+'px'
+    label.textContent = cap.text
+    const w = cap.width/2
     const collision = occupied.some(([a,b,r]) => Math.abs(x-a) < w+r+6 && Math.abs(z-b) < 20)
     label.style.visibility = collision ? 'hidden' : 'visible'
     if (!collision) occupied.push([x,z,w])

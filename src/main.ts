@@ -136,7 +136,7 @@ const deepLinkBuildingIndex = deepLink?.building
   : -1
 const initialSelection: PickedEntity | null = deepLinkBuildingIndex >= 0
   ? { kind: 'building', index: deepLinkBuildingIndex }
-  : !narrowViewport() && data.buildings.length ? { kind: 'building', index: 0 } : null
+  : null
 const view = new ViewState<PickedEntity>(initialSelection)
 
 /** 室内楼层状态：null = 整楼视图；只对带 floors 的建筑开放。 */
@@ -493,8 +493,13 @@ applyTheme(root.dataset.theme === 'dark' ? 'dark' : 'light')
 
 campus.setDisplayOptions({ ...view.layers, showEditorAids: false })
 campus.setDataAndEditorSelection(data, initialSelection)
-campus.resize(narrowViewport() ? cameraHudHost : undefined)
-campus.setOverviewCamera()
+function resizeMap(): void {
+  if (narrowViewport()) campus.resize(cameraHudHost)
+  else campus.resize(cameraHudHost, sidebar)
+}
+resizeMap()
+if (routeState.origin !== null || routeState.destination !== null) campus.setOverviewCamera()
+else campus.setHomeCamera()
 
 if (deepLinkBuildingIndex >= 0 && routeState.origin === null && routeState.destination === null) {
   if (indoorLevel !== null) {
@@ -1009,7 +1014,7 @@ $<HTMLButtonElement>('#reset-camera').addEventListener('click', () => {
     expandDetails(false)
   }
   syncUi()
-  campus.setOverviewCamera({ animate: true })
+  campus.setHomeCamera({ animate: true })
   requestRender()
 })
 $<HTMLButtonElement>('#fit-camera').addEventListener('click', () => { campus.setOverviewCamera({ animate: true }); requestRender() })
@@ -1038,13 +1043,13 @@ function arrangeMap(): void {
     search.placeholder = widePlaceholder
   }
   syncDrawerOffset()
-  campus.resize(narrowViewport() ? cameraHudHost : undefined)
+  resizeMap()
   requestRender()
 }
 arrangeMap()
 mobileMedia.addEventListener('change', arrangeMap)
 const viewportObserver = new ResizeObserver(() => {
-  campus.resize(narrowViewport() ? cameraHudHost : undefined)
+  resizeMap()
   requestRender()
 })
 viewportObserver.observe(sceneHost)

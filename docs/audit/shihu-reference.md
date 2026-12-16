@@ -21,14 +21,17 @@
 - 数据 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，轮廓数据按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。建筑外墙、门架、窗格、灯具和台阶由代码示意生成，未做实景测绘。
 - 将已有 35 个来源明确的建筑按 ID 排序，每五个留出一个，另 28 个拟合相似变换。7 个独立留出点的平面差值为 5.2、5.5、8.5、9.1、14.6、21.8、31.6 米，均方根误差约 16.5 米。对比的是旧图中心与 OSM 包围框中心，不能代替现场测量。未写入 GPS 原点，未迁移旧存档。
 
-复查命令如下，最后两条会重新生成外观数据和六个近景细节模型。
+复查命令如下，最后三条依次生成外观数据、两个校门和四栋楼的近景细节模型。
 
 ```sh
 curl -fL 'https://api.openstreetmap.org/api/0.6/map.json?bbox=120.565,31.243,120.585,31.258' -o /tmp/shihu-map.json
 python3 scripts/shihu-survey.py /tmp/shihu-map.json
 python3 scripts/shihu-survey.py /tmp/shihu-map.json --write
 node scripts/shihu-models.mjs
+blender -b -t 2 --python-exit-code 1 -P scripts/shihu-architecture.py
 ```
+
+C4、C5、C6 和图书馆由 Blender 4.3 按轮廓生成 GLB 立面，已随仓库提交，普通构建无需安装 Blender。楼号、檐口、窗格、入口雨棚和屋顶设备为设计示意。模型以局部高度 40 制作，在 Three.js 中随建筑外壳缩放。浏览模式适当夸大低楼与地标的高度，并在建筑周围补植树阵和铺地。上述外观不写入数据包，不改变室内标高、门点或路线。
 
 ## 推测室内数据的修改方法
 

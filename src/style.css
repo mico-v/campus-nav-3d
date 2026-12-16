@@ -1709,7 +1709,10 @@ button.map-label {
 }
 
 .map-label.building-label {
-  padding: 3px 9px;
+  padding: .2em .65em;
+  border-radius: .55em;
+  letter-spacing: .01em;
+  box-shadow: var(--shadow-1);
   border: 1px solid var(--outline-strong);
   background: var(--panel-bg);
   backdrop-filter: blur(8px);

@@ -1,0 +1,12 @@
+// Size in CSS pixels. Keep small labels readable by shortening them, then
+// suppress minor places when even the short caption would cover the building.
+export function buildingCaption(name: string, span: number, floors: number, selected: boolean, landmark: boolean) {
+  const font = Math.max(selected ? 13 : 10, Math.min(17, 8.8 + .022 * span))
+  const short = name.match(/^C\d+(?=教学楼)/)?.[0] ?? name
+  const caption = span < 84 && !selected ? short : name
+  const text = floors && span > 170 ? caption + ' · ' + floors + '层' : caption
+  const units = Array.from(text).reduce((sum,c) => sum + (c.charCodeAt(0) < 128 ? .62 : 1), 0)
+  const width = Math.ceil(font*(units+1.55)+3)
+  return { text, font, width, height: Math.ceil(font*1.8+2),
+    visible: selected || landmark || span >= Math.max(37,width*.9) }
+}
