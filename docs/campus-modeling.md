@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 建筑位置、方向、道路或水体不对 | 校区的 `campus.json`，见下方数据表 | 不要直接平移 GLB 去补偿底图偏移 |
 | 普通楼过于平整 | [buildingModel.ts](../src/scene/buildingModel.ts) 的 `addFacadeDetail`、`addEntrance`、`addRoof` | 通用改动会影响多栋楼 |
-| C4–C6、图书馆立面和设备 | [Blender 生成脚本](../scripts/shihu-architecture.py) 和 [细节加载器](../src/scene/shihu-detail.ts) | 校门细节单独用 [Node 脚本](../scripts/shihu-models.mjs) 生成 |
+| 石湖 C4–C6、图书馆立面和设备 | [Blender 生成脚本](../scripts/shihu-architecture.py) 和 [细节加载器](../src/scene/shihu-detail.ts) | 校门细节单独用 [Node 脚本](../scripts/shihu-models.mjs) 生成 |
 | 石湖画面太空或地标不突出 | [shihu-landscape.ts](../src/scene/shihu-landscape.ts) 的树阵、铺地、展示高度 | 展示高度不用于计算楼层标高 |
 | 初始视角、全图或楼名 | [CampusScene.ts](../src/scene/CampusScene.ts) 的 `setHomeCamera`、`setOverviewCamera`、`focusBuilding`、`updateLabels` 与 [map-labels.ts](../src/ui/map-labels.ts) | 楼名根据屋顶投影和屏幕可见高度缩放，远处缩写，近处补充层数 |
 | 室内结构或路线 | `buildings[].floors`、`entrance`、`connectors`、`roads` | 立面上画了门，不代表该门可以通行 |
@@ -20,7 +20,7 @@
 | 校区 | 网址参数 | 数据目录 |
 | --- | --- | --- |
 | 石湖 | `campus=shihu`，旧链接省略此参数 | [packs/usts-tianping](../packs/usts-tianping) 是历史兼容目录 |
-| 天平 | `campus=tianping` | [packs/usts-tianping-campus](../packs/usts-tianping-campus) 是独立空模板 |
+| 天平 | `campus=tianping` | [packs/usts-tianping-campus](../packs/usts-tianping-campus) 存放天平室外地图，另有 [三栋重点楼的 Blender 脚本](../scripts/tianping-models.py) |
 
 1. **校正底图。** 保留原图、出处、许可、日期和指北针。扫描图先纠正透视。在 QGIS 中可用地理配准器对齐已知控制点，选用适当的米制投影。控制点分布在校园四周和中部，另留几个点检查误差。只有示意图时，以明确标出的点为局部原点，记录比例假设，省略 `pack.json` 中的 `origin`。不要把经纬度直接当米。
 2. **统一方向。** 新图约定平面点为 `[x,z]`，向东 x 增大，向南 z 增大，竖向 y 向上。米制东、北坐标转换为 `[E-E0, N0-N]`。已校正且正北朝上的图片可用 `[(u-u0)*s, (v-v0)*s]`，其中 s 为每像素米数。旧石湖底图仍有示意偏差。三维几何经 [geo.ts](../src/scene/geo.ts) 创建，避免重复翻转。

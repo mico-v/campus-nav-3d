@@ -28,17 +28,14 @@ describe('public campus selection', () => {
 })
 
 describe('Tianping data isolation', () => {
-  it('accepts a valid empty template but does not serve a Shihu fallback', async () => {
+  it('loads the published Tianping pack without requesting the Shihu API', async () => {
     expect(validateFloorPack({ ...meta, ...content }).ok).toBe(true)
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     try {
-      if (campuses.tianping.ready) {
-        const { data } = await loadMapCampus('tianping')
-        expect(data.buildings.length).toBeGreaterThan(0)
-      } else {
-        expect(content.buildings).toHaveLength(0)
-        await expect(loadMapCampus('tianping')).rejects.toThrow('尚未录入建筑')
-      }
+      expect(campuses.tianping.ready).toBe(true)
+      const { data } = await loadMapCampus('tianping')
+      expect(data.buildings.length).toBeGreaterThan(0)
+      expect(() => prepareTianpingPack({ ...meta, buildings: [] })).toThrow('尚未录入建筑')
       expect(fetchSpy).not.toHaveBeenCalled()
     } finally {
       fetchSpy.mockRestore()

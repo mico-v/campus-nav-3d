@@ -1,4 +1,4 @@
-import { sportsColors, sportsPlans, type SportsPlan } from '../data/shihuSports'
+import { sportsColors, sportsPlans, tianpingSports, type SportsPlan } from '../data/shihuSports'
 import * as THREE from 'three'
 import type { Building, CampusData, PoiMarker } from '../data/campusData'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -559,7 +559,8 @@ function sportsMesh(plan: SportsPlan, dark: boolean, track: boolean) {
 }
 
 export function buildFields(data: CampusData, theme: SceneThemeMode = 'light', refine = false): THREE.Object3D[] {
-  const plans = refine && data.name?.includes('石湖') ? sportsPlans(data.fields) : undefined
+  const plans = !refine ? undefined : data.name?.includes('天平') ? tianpingSports(data.fields)
+    : data.name?.includes('石湖') ? sportsPlans(data.fields) : undefined
   return data.fields.map((field) => {
     const plan = plans?.get(field.id)
     if (plan) return sportsMesh(plan,theme === 'dark',isTrackField(field))

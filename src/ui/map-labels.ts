@@ -3,7 +3,10 @@
 export function buildingCaption(name: string, span: number, floors: number, selected: boolean, landmark: boolean) {
   const font = Math.max(selected ? 13 : 10, Math.min(17, 8.8 + .022 * span))
   const short = name.match(/^C\d+(?=教学楼)/)?.[0] ?? name
-  const caption = span < 84 && !selected ? short : name
+    .replace(/^第([一二三四])教学楼$/, '$1教')
+    .replace(/^学生宿舍(\d+)号楼$/, '$1舍')
+    .replace(/^综合服务中心＆超市$/, '超市')
+  const caption = span < (name.startsWith('学生宿舍') ? 145 : 84) && !selected ? short : name
   const text = floors && span > 170 ? caption + ' · ' + floors + '层' : caption
   const units = Array.from(text).reduce((sum,c) => sum + (c.charCodeAt(0) < 128 ? .62 : 1), 0)
   const width = Math.ceil(font*(units+1.55)+3)

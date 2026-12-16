@@ -1,3 +1,4 @@
+import { tianpingHighlights, tianpingSource } from './data/tianping'
 import { isLibraryPlan, libraryNote } from './data/libraryPlan'
 import './style.css'
 import './ui/mobile-map.css'
@@ -37,6 +38,7 @@ const app: HTMLDivElement = appRoot
 // 兜底（§6.5）：壳内白屏查不动，所以建渲染器之前先探一次 WebGL。
 // 拿不到就把原因 / 地址 / UA 摆在页面上，人直接截图或复制回来。
 const campusKey = activeCampus()
+const tianping = campusKey === 'tianping'
 const webgl = probeWebgl(document)
 if (!webgl.ok) {
   mountWebglFallback(app, { reason: webgl.reason, url: window.location.href, userAgent: navigator.userAgent })
@@ -56,7 +58,7 @@ app.innerHTML = `
     ${campusPicker(campusKey)}
     <div class="searchbox" role="search">
       <label class="visually-hidden" for="entity-search">搜索建筑、室内教室或地点</label>
-      <input id="entity-search" type="search" placeholder="${campusKey === 'shihu' ? '搜索建筑 / 教室（如 C4-302）/ 地点' : '搜索建筑 / 教室 / 地点'}" autocomplete="off" enterkeyhint="search" />
+      <input id="entity-search" type="search" placeholder="${campusKey === 'shihu' ? '搜索建筑 / 教室（如 C4-302）/ 地点' : '搜索地点（如一教、16号宿舍）'}" autocomplete="off" enterkeyhint="search" />
       <div id="search-results" class="search-results" role="listbox" aria-live="polite"></div>
     </div>
     <a class="map-flat-link" id="map-flat-link" href="?view=2d" title="使用不依赖 WebGL 的二维地图">二维地图</a>
@@ -68,9 +70,9 @@ app.innerHTML = `
   <aside class="sidebar" id="sidebar" data-drawer="peek" aria-label="地图面板">
     <button type="button" class="drawer-handle" id="drawer-handle" aria-label="地图菜单"><span></span></button>
     <div id="navigation-ui"></div>
-    <a class="map-source" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">建筑轮廓 © OpenStreetMap 贡献者 · 示意图</a>
-    <section class="card showcase-card" aria-label="3D 室内样板导览">
-      <div class="section-head"><h2>室内 3D 样板</h2><span class="muted">一键剖切楼层</span></div>
+    <a class="map-source" href="${tianping ? tianpingSource : 'https://www.openstreetmap.org/copyright'}" target="_blank" rel="noopener">${tianping ? '参考易制地图 · 苏科大天平校区 · 示意转绘' : '建筑轮廓 © OpenStreetMap 贡献者 · 示意图'}</a>
+    <section class="card showcase-card" aria-label="${tianping ? '天平校区导览' : '3D 室内样板导览'}">
+      <div class="section-head"><h2>${tianping ? '天平校区' : '室内 3D 样板'}</h2><span class="muted">${tianping ? '室外示意 · 门点待核' : '一键剖切楼层'}</span></div>
       <div class="showcase-grid" id="indoor-showcase"></div>
     </section>
     <section class="card">
@@ -323,7 +325,7 @@ function updateScaleBar(): void {
 /* ---------- M5-B 导航 UI：起终点选择 → 聚合路线 → 高亮 + 摘要 ---------- */
 const routeOverlay = createRouteOverlay(campus.scene)
 const requestedMode = deepLink?.mode
-const initialMode: NavigationMode = isNavigationMode(requestedMode) ? requestedMode : 'pedestrian'
+const initialMode: NavigationMode = !tianping && isNavigationMode(requestedMode) ? requestedMode : 'pedestrian'
 const routeState: NavigationRouteState = {
   origin: resolveBuildingIndex(data, deepLink?.from),
   via: new URL(location.href).searchParams.getAll('via').slice(0,5)
@@ -406,6 +408,12 @@ const navUi = mountNavigationUi($<HTMLElement>('#navigation-ui'), {
   },
   onPickModeChange: () => requestRender(),
 }, { schematic: pack.origin === undefined })
+if (tianping) {
+  for (const mode of document.querySelectorAll<HTMLButtonElement>('#nav-modes button:not([data-mode="pedestrian"])')) {
+    mode.disabled = true
+    mode.title = '天平校区目前仅提供步行示意'
+  }
+}
 const flatLink = $<HTMLAnchorElement>('#map-flat-link')
 function updateFlatLink(): void {
   const url = new URL(window.location.href)
@@ -498,7 +506,7 @@ campus.setDataAndEditorSelection(data, initialSelection)
 const widePlaceholder = search.placeholder
 function resizeMap(): void {
   if (narrowViewport()) {
-    search.placeholder = window.innerWidth < 380 ? '搜索地点' : '搜索建筑或教室'
+    search.placeholder = window.innerWidth < 380 ? '搜索地点' : tianping ? '搜索楼名或地点' : '搜索建筑或教室'
     campus.resize(cameraHudHost)
   } else {
     search.placeholder = widePlaceholder
@@ -733,7 +741,11 @@ function syncUi(): void {
   const indoorBuilding = indoorBuildingIdx !== null ? data.buildings[indoorBuildingIdx] : undefined
   const activeRoomId = resolvePickedRoomId(view.selected)
 
-  renderIndoorShowcase(data, indoorBuildingIdx, indoorLevel, indoorShowcase)
+  if (tianping) {
+    indoorShowcase.innerHTML = data.buildings.map((b, i) => tianpingHighlights.has(b.id)
+      ? `<button class="showcase-chip${i === indoorBuildingIdx ? ' is-active' : ''}" data-outdoor="${i}" type="button"><span class="showcase-chip-name">${escapeHtml(b.name)}</span></button>`
+      : '').join('')
+  } else renderIndoorShowcase(data, indoorBuildingIdx, indoorLevel, indoorShowcase)
   renderFilterChips(filterChips, activeFilter)
   const panelSelection: EntitySelection | null = view.selected
     ? (view.selected.kind === 'room'
@@ -889,6 +901,8 @@ campus.onEntityLabelClick = (entity) => select(entity)
 syncUi()
 
 indoorShowcase.addEventListener('click', (event) => {
+  const outdoor = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-outdoor]')
+  if (outdoor) return select({ kind: 'building', index: Number(outdoor.dataset.outdoor) })
   const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-showcase-building]')
   if (!btn) return
   const bIdx = Number(btn.dataset.showcaseBuilding)

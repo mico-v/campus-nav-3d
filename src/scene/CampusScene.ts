@@ -1,3 +1,4 @@
+import { tianpingLandmark } from '../data/tianping'
 import { aprons, gardens, skyline } from './shihu-landscape'
 import { buildingCaption } from '../ui/map-labels'
 import { campusStreets } from '../data/shihuGeometry'
@@ -808,12 +809,12 @@ export class CampusScene {
     if (this.displayOptions.showEditorAids !== false) this.buildEditorAids(rawBounds)
     const ground = buildGround(bounds,this.theme)
     this.scene.fog = null
-    const sun = this.shihuMap && this.theme === 'light'
+    const sun = (this.shihuMap || this.tianpingMap) && this.theme === 'light'
     this.renderer.shadowMap.enabled = sun
     this.keyLight.castShadow = sun
     this.keyLight.intensity = sun ? 2.1 : SCENE_PALETTE[this.theme].keyIntensity
     this.hemiLight.intensity = sun ? 1.34 : SCENE_PALETTE[this.theme].hemiIntensity
-    if (this.shihuMap) {
+    if (this.shihuMap || this.tianpingMap) {
       ground.scale.set(3,4,1)
       if (ground.material instanceof THREE.MeshStandardMaterial) {
         ground.material.color.set(sun ? '#a1bf89' : '#132d27')
@@ -881,7 +882,13 @@ export class CampusScene {
         if (display && pointOnly(b)) return
         const shell = display ? exterior(b) : b
         const model = display ? skyline(shell) : b
-        const mesh = buildBuilding(model, index === this.selectedIndex, this.theme)
+        const westGate = this.tianpingMap && b.id === 'tp-west-gate'
+        const mesh = buildBuilding(westGate ? { ...model, size: [model.size[1], model.size[0]] } : model, index === this.selectedIndex, this.theme)
+        if (westGate) mesh.rotation.y = Math.PI / 2
+        if (this.tianpingMap && ['tp-library', 'tp-teaching-1', 'tp-canteen'].includes(b.id)) {
+          mesh.userData.detailFile = 'tianping/' + b.id.slice(3)
+          mesh.userData.detailScale = 1
+        }
         if (display) configureDetail(mesh,model,shell !== b)
         this.buildingObjects.set(index, mesh)
         mesh.traverse((child) => {
@@ -1203,6 +1210,10 @@ export class CampusScene {
     }
   }
 
+  private get tianpingMap(): boolean {
+    return this.displayOptions.showEditorAids === false && !!this.data?.name?.includes('天平校区')
+  }
+
   private get shihuMap(): boolean {
     return this.displayOptions.showEditorAids === false && !!this.data?.name?.includes('石湖')
   }
@@ -1210,6 +1221,13 @@ export class CampusScene {
   // Start within the teaching quarter. The full-campus command still frames
   // every district, and the editor retains its original camera.
   setHomeCamera(options?: CameraMotionOptions): void {
+    if (this.tianpingMap) {
+      const target = new THREE.Vector3(-63, 8, 4)
+      const offset = new THREE.Vector3(-.5, .63, .86).normalize().multiplyScalar(this.camera.aspect < 1 ? 245 : 355)
+      this.controls.maxDistance = 1900
+      this.flyTo(target.clone().add(offset), target, { animate: options?.animate ?? false, durationMs: 720 })
+      return
+    }
     const anchor = this.shihuMap && this.data.buildings.find(b => b.id === 'place-32' && b.name === 'C5教学楼')
     if (!anchor) return this.setOverviewCamera(options)
     const [x,z] = anchor.position
@@ -1234,7 +1252,7 @@ export class CampusScene {
     const viewportAspect = this.host.clientWidth / Math.max(1, this.host.clientHeight)
     const portrait = viewportAspect < 0.9
     // Use the long edge of a phone for the east-west axis in the full map.
-    const viewDirection = portrait && this.shihuMap
+    const viewDirection = portrait && (this.shihuMap || this.tianpingMap)
       ? new THREE.Vector3(-.27, .96, 0)
       : portrait
       ? new THREE.Vector3(-0.98, 0.34, 0.06)
@@ -1326,14 +1344,14 @@ export class CampusScene {
     const visibleHeight = this.shihuMap ? skyline(b).height : b.height
     const target = new THREE.Vector3(b.position[0], Math.max(5, visibleHeight * .45), b.position[1])
     const footprintSize = Math.max(b.size[0], b.size[1])
-    const dist = this.shihuMap
-      ? Math.max(62, footprintSize * (this.compactMap ? 1.56 : 1.38) + b.height * .6)
+    const dist = this.shihuMap || this.tianpingMap
+      ? Math.max(this.tianpingMap ? 84 : 62, footprintSize * (this.compactMap ? 1.56 : 1.38) + b.height * .6)
       : Math.min(340, Math.max(46, footprintSize * 1.45 + b.height * 2.15))
     this.controls.minDistance = 8
     this.controls.maxDistance = Math.max(this.controls.maxDistance, dist * 4, 1800)
     this.controls.maxPolarAngle = Math.PI / 2.06
 
-    const azimuth = this.shihuMap && b.id === 'place-05'
+    const azimuth = this.tianpingMap && b.id === 'tp-library' ? 2.72 : this.shihuMap && b.id === 'place-05'
       ? 1.04
       : this.buildingAzimuth(b) - (this.shihuMap ? .34 : 0)
     const pitchRad = ((this.shihuMap ? 25 : 39) * Math.PI) / 180
@@ -1396,6 +1414,12 @@ export class CampusScene {
       this.camera.fov = Math.min(90, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(halfAngle) / aspect)))
     }
     this.camera.updateProjectionMatrix()
+    // Rotation moves the HUD immediately. Reproject clickable labels before
+    // the next WebGL frame, which can be slow on mobile GPUs.
+    if (this.data && this.displayOptions.showEditorAids === false) {
+      this.camera.updateMatrixWorld()
+      this.updateLabels()
+    }
   }
 
   private stepAnimations(): boolean {
@@ -1501,10 +1525,12 @@ export class CampusScene {
       eligible: boolean,
       forceNoCollide = false,
     ): void => {
-      const inside = compact || this.shihuMap
+      const inside = compact || this.shihuMap || this.tianpingMap
         ? x >= width / 2 && x <= w - width / 2 && y >= height / 2 && y <= h - height / 2
         : x >= -70 && x <= w + 70 && y >= -24 && y <= h + 24
-      const clashes = !forceNoCollide && placed.some(
+      // A picked room may outrank other labels, never the map controls.
+      const obstacles = forceNoCollide ? this.labelObstacles : placed
+      const clashes = obstacles.some(
         (p) => Math.abs(p.x - x) < (p.width + width) / 2 + 8 && Math.abs(p.y - y) < (p.height + height) / 2 + 6,
       )
       const show = showAll && eligible && inside && !clashes
@@ -1573,7 +1599,7 @@ export class CampusScene {
       const roofY = this.tempVector.set(wx,y,wz).project(this.camera).y
       const width = Math.max(0,(right-left)*w/2)
       const span = Math.min(width, width*.52 + Math.abs(roofY-baseY)*h*.98)
-      const landmark = b.category === 'gate' || b.category === 'library' || /^C4教学楼$|^行政楼$|^体育馆2$/.test(b.name)
+      const landmark = tianpingLandmark(b.id) || b.category === 'gate' || b.category === 'library' || /^C4教学楼$|^行政楼$|^体育馆2$/.test(b.name)
       const caption = buildingCaption(entry.name,span,b.floors?.length ?? 0,selected,landmark)
       const p = this.tempVector.set(wx,y,wz).project(this.camera)
       return { entry,caption,selected,depth:p.z, x:(1+p.x)*w/2,y:(1-p.y)*h/2,

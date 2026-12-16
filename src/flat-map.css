@@ -163,3 +163,15 @@ html[data-theme=dark] .sports-plan path { stroke:#b7d5cf; }
   .flat-panel.guiding:has(#draft:not([hidden])) { max-height:60dvh; }
 }
 .flat-trees { fill:var(--accent); opacity:.23; pointer-events:none; }
+
+.flat-app[data-campus=tianping] .flat-buildings [data-category=library] { fill: #d9ad62; }
+.flat-app[data-campus=tianping] .flat-buildings [data-category=canteen] { fill: #dc9475; }
+.flat-app[data-campus=tianping] .flat-roads { stroke-width: 5; }
+.tp-features {
+  text-anchor: middle; pointer-events: none; font-size: min(20px, var(--flat-label-size));
+  fill: var(--ink); stroke: var(--land); stroke-width: var(--flat-label-halo); paint-order: stroke; font-weight: 700;
+}
+@media (max-width: 680px) {
+  .flat-app[data-campus=tianping] .flat-controls { grid-auto-flow: column; }
+  .flat-app[data-campus=tianping] #flat-canvas { height: calc(100% - 55px); }
+}

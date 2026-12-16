@@ -1,7 +1,7 @@
 // Public URL keys stay independent of historical editor / pack IDs.
 export const campuses = {
   shihu: { name: '石湖校区', packId: 'usts-tianping', ready: true },
-  tianping: { name: '天平校区', packId: 'usts-tianping-campus', ready: false },
+  tianping: { name: '天平校区', packId: 'usts-tianping-campus', ready: true },
 } as const
 
 export type CampusKey = keyof typeof campuses

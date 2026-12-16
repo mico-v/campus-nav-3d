@@ -1,8 +1,18 @@
-# 天平校区采集清单与接入步骤
+# 天平校区室外初版与后续采集清单
 
 [天平入口](https://map.mioc.cc/demo.html?campus=tianping&view=3d) · [石湖地图](https://map.mioc.cc/demo.html?campus=shihu&view=3d) · [建模操作手册](campus-modeling.md)
 
-**第一批发一张完整的天平校区总平图就能开始。** 尽量拍全图名、图例、边界、指北针和比例尺。没有比例尺也可以先画相对位置。如果知道两处固定点间的实际距离，请在图上圈出两端并注明长度。照片可以分批补充，不需要提前转换成 CAD 或坐标文件。
+## 本版依据与可用范围
+
+打开 [二维总图](https://map.mioc.cc/demo.html?campus=tianping&view=2d) 可搜索“一教”“16号宿舍”，也可以预览 [西门到 16 舍](https://map.mioc.cc/demo.html?campus=tianping&view=2d&from=tp-west-gate&to=tp-dorm-16)。三维默认从图书馆附近看向操场，点“全图”可以查看整座校区。
+
+- **图源**　主要依据用户提供的 [易制地图《苏科大天平校区》](https://www.makeamap.cn/map_share.html?id=4fffb745-cd84-4766-a062-f55eb8fa08c6&share=true&darkmode=1)，用 [苏州科技大学校园地图](https://www.usts.edu.cn/xxgk/xydt.htm) 对照整体布局。按相对位置重新描绘，去除图例、重复道路和说明表格。原图及原始绘图工程未打包。
+- **坐标**　原画布为 2040 × 1092，左上为起点。像素位置 (u, v) 转为本地平面坐标时取 x = (u − 1020) × 0.36，z = (v − 546) × 0.36。此比例用于场景展示。尚未设置 GPS 原点，包中的米制单位和画布范围不能用于测距或判定实际校界。
+- **覆盖范围**　32 个建筑及服务地点含西门、四栋教学楼、图书馆、食堂和 16 栋宿舍。另绘河道、八道跑道和足球场。外卖柜、停车场、足球场及校外交通点共 6 个地标可搜索定位，暂未接入路线。
+- **步行示意**　按图重绘 31 条道路中心线，推定部分路口和过河连接。自动化检查从西门到其余 31 个地点的连通性，沿路网采样检查穿楼和穿越运动场的情况。路线止于建筑附近，不显示实际里程或耗时。优先实地核对北侧基础实验楼的接入、通往 10 至 16 舍的过河位置、西门开放情况和各楼入口。骑行与车行暂未开放。
+- **建模假设**　弧形图书馆、第一教学楼和食堂有独立近景立面。楼高、窗格、雨棚、屋顶设备和树木为示意。未录入天平室内图或真实门点。石湖图书馆的逐层资料仅适用于石湖。
+
+下一批最有用的是标有入口的照片、两点间的实测距离和宿舍区过河通道的位置。补充总平图时尽量拍全图名、图例、边界、指北针和比例尺。照片可以分批提供。
 
 ## 建议分三批提供
 
@@ -31,20 +41,21 @@
 ## 仓库里的两套数据
 
 - 石湖沿用历史目录 `packs/usts-tianping/`。**不要用天平文件覆盖它**。不带校区参数的旧链接仍指向石湖。
-- 天平独立使用 [pack.json](../packs/usts-tianping-campus/pack.json) 与 [campus.json](../packs/usts-tianping-campus/campus.json)。当前没有实际建筑、路网或 GPS 原点。模板的 ±100 是供校验使用的空画布，不能当作校区范围。正式接入时要替换边界、核对许可并补充来源署名。
+- 天平独立使用 [pack.json](../packs/usts-tianping-campus/pack.json) 与 [campus.json](../packs/usts-tianping-campus/campus.json)。维护时保留原有 ID，以便已分享的地点和路线继续有效。
 - [校区目录](../src/core/campuses.ts) 用 `shihu` 与 `tianping` 作为网址键。选择校区后只保留二维或三维视图和原生壳标记，清除原校区的建筑、房间、搜索词、路线和步骤。链接可收藏，浏览器后退可回到原校区。无效校区会提示检查链接。
 - 目前切换范围是面向用户的二维和三维地图。编辑器和 `/api/campus` 仍使用石湖。天平通过 [独立静态加载器](../src/map-campus.ts) 校验、转换并生成道路拓扑。未实现跨校区路线或天平在线编辑。开始绘制前请在副本或开发分支修改天平的数据文件，避免误用石湖编辑器保存。
 
 ## 接入与验收
 
 1. 建立素材清单，记录文件、采集日期、方向、来源许可和待核项。按 [建模操作手册](campus-modeling.md) 描图。天平 ID 统一用 `tp-` 前缀，避免碰到石湖旧规则。先完成一栋可核对的楼和邻近道路，核对方向与尺度后再铺开。
-2. 填写建筑的 `position`、`size`、`height`、`footprint`。保留其余图层数组。道路中心线放在 `roads`，运行时由 `normalizeCampusData` 重建路网。记录有证据的门点。未确认的室内布局标明推测。需要精细外观时，在 `public/models/tianping/` 放独立的 GLB 并新增对应加载规则。现有 `shihu-architecture.py` 写入石湖目录，只作建模参考。
-3. 在本地将 `src/core/campuses.ts` 中天平的 `ready` 设置为 `true`，再启动开发服务。用下方两个地址检查同一批数据。只有公开数据准备完成后才把开关随数据一起发布。数据为空时保持 `false`，不要加入示例楼占位。
+2. 填写建筑的 `position`、`size`、`height`、`footprint`。保留其余图层数组。道路中心线放在 `roads`，运行时由 `normalizeCampusData` 重建路网。记录有证据的门点。未确认的室内布局标明推测。新增精细外观时，在 [天平 Blender 脚本](../scripts/tianping-models.py) 的 `profiles` 中登记建筑 ID、窗格层数、主色与屋顶设备位置，在 [CampusScene](../src/scene/CampusScene.ts) 中注册对应 ID。
+3. 修改上述三栋楼的轮廓或高度后，用 Blender 4.3 或以上版本运行下方命令。设备位置沿用原图像素坐标。轮廓顶点顺序变更时要复核脚本中按墙段编号设置的入口与楼梯间。将生成的 `public/models/tianping/*.glb` 与数据同时提交。普通建筑由 Three.js 直接生成。
 
-   - `/demo.html?campus=tianping&view=2d`
-   - `/demo.html?campus=tianping&view=3d`
+```sh
+blender -b -t 2 --python-exit-code 1 -P scripts/tianping-models.py
+```
 
-4. 接入正式数据时，将 [浏览器用例](../scripts/verify-campuses.mjs) 中针对“待绘制”页的断言改为真实天平楼名、地图和路线检查，保留两校切换、状态隔离和旧链接检查。浏览器流程针对构建产物。需要本机 Chromium 时设置 `CAMPUS_CHROME_EXECUTABLE` 指向可执行文件。
+4. 用 [浏览器用例](../scripts/verify-campuses.mjs) 检查天平楼名、地图、路线、切换和旧链接。浏览器流程针对构建产物。需要本机 Chromium 时设置 `CAMPUS_CHROME_EXECUTABLE` 指向可执行文件。
 
 ```sh
 npm ci

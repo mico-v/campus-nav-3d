@@ -1,6 +1,7 @@
 import { buildingCaption } from './ui/map-labels'
 import { campusStreets } from './data/shihuGeometry'
-import { sportsColors, sportsPlans } from './data/shihuSports'
+import { tianpingLandmark, tianpingSource } from './data/tianping'
+import { sportsColors, sportsPlans, tianpingSports } from './data/shihuSports'
 import { getDisplayRoads } from './scene/displayRules'
 import { isLibraryPlan, libraryNote } from './data/libraryPlan'
 import './flat-map.css'
@@ -27,7 +28,7 @@ const esc = escapeHtml
 const round = (value: number) => String(Math.round(value * 10) / 10)
 const coords = (points: GuidePoint[]) => points.map(([x, z]) => `${round(x)},${round(z)}`).join(' ')
 const shihu = campusKey === 'shihu'
-const plans = shihu ? sportsPlans(data.fields) : undefined
+const plans = shihu ? sportsPlans(data.fields) : tianpingSports(data.fields)
 const streets = getDisplayRoads(campusStreets(data), { showCanals: false })
 const fieldShapes = data.fields.map(f => {
   const plan = plans?.get(f.id)
@@ -59,7 +60,7 @@ function encodeHref(view: '2d' | '3d'): string {
   return url.href
 }
 app.innerHTML = `
-<main class="flat-app" aria-label="${esc(data.name)}地图">
+<main class="flat-app" data-campus="${campusKey}" aria-label="${esc(data.name)}地图">
   <header class="flat-bar">
     <a href="./index.html" class="flat-brand" aria-label="CampusNav 项目首页"><span class="flat-logo" aria-hidden="true">◇</span><span>CampusNav</span></a>
     ${campusPicker(campusKey)}
@@ -82,7 +83,8 @@ app.innerHTML = `
           : `<rect x="${round(x - 7)}" y="${round(z - 7)}" width="14" height="14" />`
         return `<g data-place="${i}" data-category="${esc(b.category)}"><title>${esc(b.name)}</title>${shape}</g>`
       }).join('')}</g>
-      <g class="flat-labels" aria-hidden="true">${data.buildings.filter((b) => b.category === 'gate' || b.category === 'library' || /^C[456]教学楼$|^教学2楼$|^(二|三)食堂$|^音乐厅$|^行政楼$|^塔影阁$/.test(b.name)).map((b) => `<text data-index="${data.buildings.indexOf(b)}" x="${round(b.position[0])}" y="${round(b.position[1])}">${esc(b.name)}</text>`).join('')}</g>
+      <g class="flat-labels" aria-hidden="true">${data.buildings.filter((b) => !shihu || b.category === 'gate' || b.category === 'library' || /^C[456]教学楼$|^教学2楼$|^(二|三)食堂$|^音乐厅$|^行政楼$|^塔影阁$/.test(b.name)).map((b) => `<text data-index="${data.buildings.indexOf(b)}" x="${round(b.position[0])}" y="${round(b.position[1])}">${esc(b.name)}</text>`).join('')}</g>
+      ${shihu ? '' : `<g class="tp-features" aria-hidden="true">${data.pois.filter(p => p.id === 'tp-football').map(p => `<text x="${p.position[0]}" y="${p.position[2]}">${esc(p.name)}</text>`).join('')}</g>`}
       <g id="flat-route" aria-hidden="true"></g>
     </svg>
     <div class="flat-controls" role="group" aria-label="地图缩放">
@@ -95,8 +97,8 @@ app.innerHTML = `
     <div id="flat-sheet-body" class="flat-sheet-body">
       ${switchedFrom3D ? '<p class="flat-note" role="status">当前设备未能启动三维地图，已切换到二维。</p>' : ''}
       <label class="flat-label" for="flat-search">找建筑、教室或地标</label>
-      <div class="flat-search"><input id="flat-search" type="search" autocomplete="off" enterkeyhint="search" placeholder="${shihu ? '例如：二号门、C4-302' : '搜索建筑或教室'}"><ul id="flat-results" aria-label="搜索结果" hidden></ul></div>
-      <div class="quick-places">${(shihu ? ['二号门','学知楼','学思楼','学行楼','图书馆','食堂','宿舍'] : ['图书馆','食堂','宿舍']).map(name => `<button type="button">${name}</button>`).join('')}</div>
+      <div class="flat-search"><input id="flat-search" type="search" autocomplete="off" enterkeyhint="search" placeholder="${shihu ? '例如：二号门、C4-302' : '例如：西门、16号宿舍'}"><ul id="flat-results" aria-label="搜索结果" hidden></ul></div>
+      <div class="quick-places">${(shihu ? ['二号门','学知楼','学思楼','学行楼','图书馆','食堂','宿舍'] : ['西门','图书馆','一教','食堂','宿舍','菜鸟驿站','足球场']).map(name => `<button type="button">${name}</button>`).join('')}</div>
       <div id="flat-place" class="flat-place" hidden></div>
       <form id="flat-plan" class="flat-plan">
         <p class="flat-section"><span>步行路线</span><button type="button" id="flat-swap" aria-label="互换起点与终点">交换 ⇄</button></p>
@@ -106,7 +108,7 @@ app.innerHTML = `
         <button type="submit" class="flat-primary">规划步行路线</button>
       </form>
       <section id="flat-summary" aria-live="polite" aria-label="步行路线结果" hidden></section>
-      <p class="flat-credit">轮廓参考 <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 贡献者</a> · 部分点位和路线待实地核验</p>
+      <p class="flat-credit">${shihu ? '轮廓参考 <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap 贡献者</a>' : `参考 <a href="${tianpingSource}" target="_blank" rel="noopener">易制地图 · 苏科大天平校区</a>`} · 点位和路线待实地核验</p>
     </div>
   </aside>
 </main>`
@@ -148,20 +150,30 @@ const setBox = (next: Box): void => {
   svg.style.setProperty('--flat-label-halo', `${round(scale * 2.5)}px`)
   svg.style.setProperty('--flat-pin-size', `${round(scale * 6)}px`)
   const occupied: Array<[number,number,number]> = []
-  for (const label of svg.querySelectorAll<SVGTextElement>('.flat-labels text')) {
-    const x = Number(label.getAttribute('x'))/scale
-    const z = Number(label.getAttribute('y'))/scale
+  const labels = Array.from(svg.querySelectorAll<SVGTextElement>('.flat-labels text'))
+  // At desktop scale each dorm has room for its number. Give these labels
+  // priority over adjacent amenities, which reappear when zooming in.
+  const numberDorm = (b: Building) => !shihu && b.category === 'dorm' && scale <= 1.1
+  const rank = (el: SVGTextElement) => {
+    const index = Number(el.dataset.index)
+    const b = data.buildings[index]
+    return index === selectedIndex ? 0 : numberDorm(b) ? 1 : tianpingLandmark(b.id) ? 2 : 3
+  }
+  for (const label of labels.sort((a, b) => rank(a) - rank(b))) {
+    const x = Number(label.getAttribute('x')) / scale
+    const z = Number(label.getAttribute('y')) / scale
     const index = Number(label.dataset.index)
     const b = data.buildings[index]
-    const cap = buildingCaption(b.name,Math.max(...b.size)/scale,0,index===selectedIndex,
-      b.category==='gate' || b.category==='library' || /^C4教学楼$|^行政楼$/.test(b.name))
+    const landmark = numberDorm(b) || tianpingLandmark(b.id) || b.category === 'gate'
+      || b.category === 'library' || /^C4教学楼$|^行政楼$/.test(b.name)
+    const cap = buildingCaption(b.name, Math.max(...b.size) / scale, 0, index === selectedIndex, landmark)
     if (!cap.visible) { label.style.visibility = 'hidden'; continue }
-    label.style.fontSize = round(cap.font*scale)+'px'
+    label.style.fontSize = round(cap.font * scale) + 'px'
     label.textContent = cap.text
-    const w = cap.width/2
-    const collision = occupied.some(([a,b,r]) => Math.abs(x-a) < w+r+6 && Math.abs(z-b) < 20)
+    const w = (cap.width - (shihu ? 0 : cap.font * 1.2)) / 2
+    const collision = occupied.some(([a, b, r]) => Math.abs(x - a) < w + r + 6 && Math.abs(z - b) < 20)
     label.style.visibility = collision ? 'hidden' : 'visible'
-    if (!collision) occupied.push([x,z,w])
+    if (!collision) occupied.push([x, z, w])
   }
   svg.style.setProperty('--flat-step-size', `${round(scale * 9)}px`)
 }

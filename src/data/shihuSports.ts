@@ -90,3 +90,24 @@ export function sportsPlans(fields: FieldArea[]): Map<string,SportsPlan> {
   }
   return plans
 }
+
+// Derive Tianping's track from its own field extents, never from the Shihu IDs.
+export function tianpingSports(fields: FieldArea[]): Map<string, SportsPlan> {
+  const plans = new Map<string, SportsPlan>()
+  for (const f of fields) {
+    const [x,z] = f.center
+    const [w,h] = f.size
+    const plan: SportsPlan = { areas: [], lines: [] }
+    if (f.id === 'tp-track') {
+      const offset = (h - w) / 2
+      const ring = (r: number) => [...arc(x,z-offset,r,Math.PI,Math.PI), ...arc(x,z+offset,r,0,Math.PI)]
+      plan.areas.push({ points: ring(w / 2), surface: 'track' }, { points: ring(w / 2 - 10), surface: 'turf' })
+      for (let i = 0; i <= 8; i++) plan.lines.push(closed(ring(w / 2 - i * 1.25)))
+      plan.lines.push([[x+w/2-10,z+offset],[x+w/2,z+offset]])
+    } else if (f.id === 'tp-pitch') {
+      football(plan,x,z,w,h)
+    } else continue
+    plans.set(f.id,plan)
+  }
+  return plans
+}

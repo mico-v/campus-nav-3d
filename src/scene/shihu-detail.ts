@@ -15,14 +15,14 @@ export function updateDetail(group: THREE.Group, camera: THREE.Camera, frame: ()
   group.userData.lod = lod
   for (const child of group.children) {
     if (closeRoles.has(child.userData.role)) child.visible = lod > 0
-    if (child.name === 'shihu-detail') child.visible = lod === 2
+    if (child.name === 'campus-detail') child.visible = lod === 2
     if (child.userData.role === 'building-outline') child.visible = lod > 0
   }
   const name = group.userData.detailFile
   if (!name || lod !== 2 || group.userData.requested) return
   group.userData.requested = true
   void import('three/examples/jsm/loaders/GLTFLoader.js').then(async ({GLTFLoader}) => {
-    const path = import.meta.env.BASE_URL + 'models/shihu/' + name + '.glb'
+    const path = import.meta.env.BASE_URL + 'models/' + name + '.glb'
     const { scene } = await new GLTFLoader().loadAsync(path)
     if (!group.parent) {
       scene.traverse(child => {
@@ -33,7 +33,7 @@ export function updateDetail(group: THREE.Group, camera: THREE.Camera, frame: ()
       })
       return
     }
-    scene.name = 'shihu-detail'
+    scene.name = 'campus-detail'
     scene.traverse(obj => { if (obj instanceof THREE.Mesh) obj.receiveShadow = true })
     scene.visible = group.userData.lod === 2
     scene.scale.y = group.userData.detailScale
@@ -45,7 +45,7 @@ export function updateDetail(group: THREE.Group, camera: THREE.Camera, frame: ()
 export function configureDetail(group: THREE.Group, building: Building, reference: boolean): void {
   const gate = building.category === 'gate'
   if (!reference && !gate) return
-  group.userData.detailFile = files[building.id]
+  if (files[building.id]) group.userData.detailFile = 'shihu/' + files[building.id]
   group.userData.detailScale = gate ? 1 : building.height / 40
   if (building.id === 'place-02') group.rotation.y = Math.PI / 2
 }

@@ -32,12 +32,15 @@ it('changes only exterior presentation and leaves the original navigation data i
   expect(skyline({ ...source, category: 'gate' }).height).toBe(40)
 })
 
-it.each(['c4', 'c5', 'c6', 'library'])('ships a batched Blender exterior for %s', name => {
-  const glb = readFileSync('public/models/shihu/' + name + '.glb')
+it.each([
+  'shihu/c4', 'shihu/c5', 'shihu/c6', 'shihu/library',
+  'tianping/library', 'tianping/canteen', 'tianping/teaching-1',
+])('ships a batched Blender exterior for %s', name => {
+  const glb = readFileSync('public/models/' + name + '.glb')
   expect(glb.toString('ascii', 0, 4)).toBe('glTF')
   expect(glb.readUInt32LE(8)).toBe(glb.length)
   const json = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12)))
   expect(json.asset.generator).toContain('Blender')
   expect(json.meshes.length).toBeLessThan(16)
-  expect(json.materials.map((m: { name: string }) => m.name)).toEqual(expect.arrayContaining(['glass', 'stone', 'bronze']))
+  expect(json.materials.map((m: { name: string }) => m.name)).toEqual(expect.arrayContaining(['glass', 'stone', name.startsWith('shihu/') ? 'bronze' : 'brick']))
 })
