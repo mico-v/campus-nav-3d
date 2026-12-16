@@ -2,8 +2,8 @@ import { isLibraryPlan, libraryNote } from './data/libraryPlan'
 import './style.css'
 import './ui/mobile-map.css'
 import './ui/site-nav.css'
-import { createDataSource, toCampusData } from './data/adapter'
-import { loadLiveCampusOrFallback } from './data/liveCampus'
+import { loadMapCampus } from './map-campus'
+import { activeCampus, bindCampusPicker, campusPicker } from './ui/campus-picker'
 import { CampusScene } from './scene/CampusScene'
 import { ViewState, type LayerKey } from './core/view/state'
 import { pickEntity, type PickedEntity } from './interaction'
@@ -36,6 +36,7 @@ const app: HTMLDivElement = appRoot
 
 // 兜底（§6.5）：壳内白屏查不动，所以建渲染器之前先探一次 WebGL。
 // 拿不到就把原因 / 地址 / UA 摆在页面上，人直接截图或复制回来。
+const campusKey = activeCampus()
 const webgl = probeWebgl(document)
 if (!webgl.ok) {
   mountWebglFallback(app, { reason: webgl.reason, url: window.location.href, userAgent: navigator.userAgent })
@@ -52,9 +53,10 @@ app.innerHTML = `
   </div>
   <header class="appbar">
     <a class="brand" href="./index.html" aria-label="返回项目首页"><span class="brand-mark" aria-hidden="true"></span><span class="brand-name">CampusNav<span class="brand-dim"> 3D</span></span></a>
+    ${campusPicker(campusKey)}
     <div class="searchbox" role="search">
       <label class="visually-hidden" for="entity-search">搜索建筑、室内教室或地点</label>
-      <input id="entity-search" type="search" placeholder="搜索建筑 / 教室（如 C4-302）/ 地点" autocomplete="off" enterkeyhint="search" />
+      <input id="entity-search" type="search" placeholder="${campusKey === 'shihu' ? '搜索建筑 / 教室（如 C4-302）/ 地点' : '搜索建筑 / 教室 / 地点'}" autocomplete="off" enterkeyhint="search" />
       <div id="search-results" class="search-results" role="listbox" aria-live="polite"></div>
     </div>
     <a class="map-flat-link" id="map-flat-link" href="?view=2d" title="使用不依赖 WebGL 的二维地图">二维地图</a>
@@ -108,9 +110,8 @@ const scaleLabelEl = document.querySelector<HTMLElement>('#map-scale-label')
 
 const $ = <T extends HTMLElement>(sel: string): T => { const el = document.querySelector<T>(sel); if (!el) throw new Error(`UI element missing: ${sel}`); return el }
 const sceneHost = $<HTMLDivElement>('#scene'), labelLayer = $<HTMLDivElement>('#label-layer'), heroTitle = $<HTMLElement>('#hero-title'), entityList = $<HTMLDivElement>('#entity-list'), filterChips = $<HTMLDivElement>('#entity-filters'), indoorShowcase = $<HTMLDivElement>('#indoor-showcase'), details = $<HTMLDivElement>('#details'), detailTitle = $<HTMLElement>('#detail-title'), detailSubtitle = $<HTMLElement>('#detail-subtitle'), toast = $<HTMLDivElement>('#selection-toast'), search = $<HTMLInputElement>('#entity-search'), searchResults = $<HTMLDivElement>('#search-results'), layerControls = $<HTMLDivElement>('#layer-controls'), layerSummary = $<HTMLSpanElement>('#layer-summary'), sidebar = $<HTMLElement>('#sidebar'), detailCard = $<HTMLElement>('#detail-card'), detailClose = $<HTMLButtonElement>('#detail-close'), cameraHudHost = $<HTMLDivElement>('#camera-hud')
-const dataSource = createDataSource({ kind: 'static' })
-const pack = await dataSource.load()
-const data = await loadLiveCampusOrFallback(toCampusData(pack))
+bindCampusPicker(campusKey)
+const { pack, data } = await loadMapCampus(campusKey)
 
 /** M2-C + M4-A：?q= 与 ?building=&level= 走同一个解析器，互不覆盖。非法参数整条回落。 */
 function resolveDeepLink(href: string): DeepLinkState | null {
@@ -121,9 +122,10 @@ function resolveDeepLink(href: string): DeepLinkState | null {
   url.searchParams.delete('draftRoom')
   url.searchParams.delete('view')
   url.searchParams.delete('shell')
+  url.searchParams.delete('campus')
   const isEntry = /\.html$/.test(url.pathname)
   const normalized = isEntry
-    ? `${url.origin}/usts-tianping${url.search}${url.hash}`
+    ? `${url.origin}/${pack.id}${url.search}${url.hash}`
     : url.href
   const parsed = parseDeepLink(normalized)
   if (!parsed || !('pack' in parsed)) return null
@@ -493,9 +495,15 @@ applyTheme(root.dataset.theme === 'dark' ? 'dark' : 'light')
 
 campus.setDisplayOptions({ ...view.layers, showEditorAids: false })
 campus.setDataAndEditorSelection(data, initialSelection)
+const widePlaceholder = search.placeholder
 function resizeMap(): void {
-  if (narrowViewport()) campus.resize(cameraHudHost)
-  else campus.resize(cameraHudHost, sidebar)
+  if (narrowViewport()) {
+    search.placeholder = window.innerWidth < 380 ? '搜索地点' : '搜索建筑或教室'
+    campus.resize(cameraHudHost)
+  } else {
+    search.placeholder = widePlaceholder
+    campus.resize(cameraHudHost, sidebar)
+  }
 }
 resizeMap()
 if (routeState.origin !== null || routeState.destination !== null) campus.setOverviewCamera()
@@ -1033,14 +1041,11 @@ campus.renderer.domElement.addEventListener('click', (event) => {
   }
   select(entity)
 })
-const widePlaceholder = search.placeholder
 function arrangeMap(): void {
   if (narrowViewport()) {
     detailCard.insertBefore(indoorHost, details)
-    search.placeholder = '搜索建筑或教室'
   } else {
     app.insertBefore(indoorHost, sidebar)
-    search.placeholder = widePlaceholder
   }
   syncDrawerOffset()
   resizeMap()

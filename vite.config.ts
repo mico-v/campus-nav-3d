@@ -34,7 +34,9 @@ export default defineConfig({
         // editor and the public map both use them, while their entry modules
         // remain small enough to load quickly on the first visit.
         codeSplitting: {
+          // Do not pull WebGL and Shihu data into the campus selection page via shared helpers.
           groups: [
+            { name: 'preload-helper', test: /vite\/preload-helper/, priority: 10 },
             { name: 'three-vendor', test: /node_modules[\\/]three[\\/](?!.*GLTFLoader)/ },
             { name: 'campus-data', test: /(?:packs|src[\\/]data|packages[\\/]campus-schema)[\\/]/ },
             { name: 'scene', test: /src[\\/]scene[\\/]/ },

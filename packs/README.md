@@ -1,5 +1,7 @@
 # packs/ — 多校数据包
 
+石湖沿用历史 ID `usts-tianping`，天平使用独立目录 `usts-tianping-campus`。录入前请先看[天平校区接入步骤](../docs/tianping-handoff.md)。
+
 一个子目录一个校园，目录名即包 `id`。整份数据是纯静态 JSON，不含代码，
 fork 的人换目录就能换学校。
 

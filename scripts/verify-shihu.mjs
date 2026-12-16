@@ -90,7 +90,7 @@ try {
   assert.ok((await modelResponse).ok(), 'C4 close detail model served')
   await webgl.locator('#scene canvas').waitFor()
   if (shots) await webgl.screenshot({path: `${shots}/石湖-C4.png`})
-  await webgl.goto(`${base}/demo.html?view=3d&building=place-03&level=2&draftRoom=c4-302`)
+  await webgl.goto(`${base}/demo.html?campus=shihu&view=3d&building=place-03&level=2&draftRoom=c4-302`)
   await webgl.locator('#details').getByText(/推测室内布局/).waitFor({timeout:7000})
   if (shots) await webgl.screenshot({path: `${shots}/石湖-C4三楼.png`})
   assert.deepEqual(issues, [], 'no unexpected page errors')

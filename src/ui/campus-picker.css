@@ -1,0 +1,24 @@
+.campus-picker {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  gap: 5px; padding: 0 10px; height: 36px; flex: none; white-space: nowrap;
+  border-radius: 12px; background: var(--surface-1, var(--subtle)); color: var(--primary, var(--accent));
+  border: 1px solid var(--outline); font: 650 14px/1.2 system-ui, sans-serif;
+}
+.campus-picker:focus-within { outline: 2px solid currentColor; outline-offset: 1px; }
+.campus-picker:hover { border-color: currentColor; }
+.campus-picker select {
+  position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%;
+  cursor: pointer; font-size: 16px;
+}
+@media (max-width: 959px) {
+  .campus-picker { height: 44px; padding-inline: 8px; box-sizing: border-box; }
+}
+@media (max-width: 600px) {
+  .appbar .campus-suffix, .flat-brand > span:last-child { display: none; }
+  .flat-app .flat-brand { margin-right: 0; }
+  .flat-app .campus-picker { margin-right: auto; }
+}
+@media (max-width: 359px) {
+  .flat-app .campus-suffix { display: none; }
+  .appbar .campus-picker { padding-inline: 5px; gap: 3px; }
+}

@@ -4,8 +4,8 @@ import { sportsColors, sportsPlans } from './data/shihuSports'
 import { getDisplayRoads } from './scene/displayRules'
 import { isLibraryPlan, libraryNote } from './data/libraryPlan'
 import './flat-map.css'
-import { createDataSource, toCampusData } from './data/adapter'
-import { loadLiveCampusOrFallback } from './data/liveCampus'
+import { loadMapCampus } from './map-campus'
+import { activeCampus, bindCampusPicker, campusPicker } from './ui/campus-picker'
 import type { Building } from './data/campusData'
 import { planRouteWithVia, resolveBuildingIndex, type RouteSummary } from './navigation/route'
 import { indoorDraft } from './navigation/indoor-route'
@@ -21,12 +21,12 @@ if (!root) throw new Error('找不到地图容器')
 const app: HTMLElement = root
 const address = new URL(location.href)
 const switchedFrom3D = address.searchParams.get('view') !== '2d'
-const source = createDataSource({ kind: 'static' })
-const data = await loadLiveCampusOrFallback(toCampusData(await source.load()))
+const campusKey = activeCampus()
+const { data } = await loadMapCampus(campusKey)
 const esc = escapeHtml
 const round = (value: number) => String(Math.round(value * 10) / 10)
 const coords = (points: GuidePoint[]) => points.map(([x, z]) => `${round(x)},${round(z)}`).join(' ')
-const shihu = data.name?.includes('石湖')
+const shihu = campusKey === 'shihu'
 const plans = shihu ? sportsPlans(data.fields) : undefined
 const streets = getDisplayRoads(campusStreets(data), { showCanals: false })
 const fieldShapes = data.fields.map(f => {
@@ -59,9 +59,10 @@ function encodeHref(view: '2d' | '3d'): string {
   return url.href
 }
 app.innerHTML = `
-<main class="flat-app" aria-label="石湖校区地图">
+<main class="flat-app" aria-label="${esc(data.name)}地图">
   <header class="flat-bar">
-    <a href="./index.html" class="flat-brand" aria-label="CampusNav 项目首页"><span class="flat-logo" aria-hidden="true">◇</span><span>CampusNav<small>${esc(data.name)}</small></span></a>
+    <a href="./index.html" class="flat-brand" aria-label="CampusNav 项目首页"><span class="flat-logo" aria-hidden="true">◇</span><span>CampusNav</span></a>
+    ${campusPicker(campusKey)}
     <nav class="flat-mode" aria-label="地图视图"><span aria-current="page">二维</span><a id="flat-3d" href="${esc(encodeHref('3d'))}">三维</a></nav>
     <button id="flat-theme" class="flat-theme" type="button" aria-label="切换深浅主题">◐</button>
   </header>
@@ -75,7 +76,7 @@ app.innerHTML = `
       <g class="flat-buildings">${data.buildings.map((original, i) => {
         const b = shihu ? exterior(original) : original
         const [x, z] = b.position
-        if (pointOnly(b)) return `<g data-place="${i}"><title>${esc(b.name)} · 位置待核</title><circle cx="${x}" cy="${z}" r="4"/></g>`
+        if (shihu && pointOnly(b)) return `<g data-place="${i}"><title>${esc(b.name)} · 位置待核</title><circle cx="${x}" cy="${z}" r="4"/></g>`
         const shape = b.footprint && b.footprint.length >= 3
           ? `<polygon points="${coords(b.footprint)}" />`
           : `<rect x="${round(x - 7)}" y="${round(z - 7)}" width="14" height="14" />`
@@ -94,8 +95,8 @@ app.innerHTML = `
     <div id="flat-sheet-body" class="flat-sheet-body">
       ${switchedFrom3D ? '<p class="flat-note" role="status">当前设备未能启动三维地图，已切换到二维。</p>' : ''}
       <label class="flat-label" for="flat-search">找建筑、教室或地标</label>
-      <div class="flat-search"><input id="flat-search" type="search" autocomplete="off" enterkeyhint="search" placeholder="例如：二号门、C4-302"><ul id="flat-results" aria-label="搜索结果" hidden></ul></div>
-      <div class="quick-places">${['二号门','学知楼','学思楼','学行楼','图书馆','食堂','宿舍'].map(name => `<button type="button">${name}</button>`).join('')}</div>
+      <div class="flat-search"><input id="flat-search" type="search" autocomplete="off" enterkeyhint="search" placeholder="${shihu ? '例如：二号门、C4-302' : '搜索建筑或教室'}"><ul id="flat-results" aria-label="搜索结果" hidden></ul></div>
+      <div class="quick-places">${(shihu ? ['二号门','学知楼','学思楼','学行楼','图书馆','食堂','宿舍'] : ['图书馆','食堂','宿舍']).map(name => `<button type="button">${name}</button>`).join('')}</div>
       <div id="flat-place" class="flat-place" hidden></div>
       <form id="flat-plan" class="flat-plan">
         <p class="flat-section"><span>步行路线</span><button type="button" id="flat-swap" aria-label="互换起点与终点">交换 ⇄</button></p>
@@ -109,6 +110,7 @@ app.innerHTML = `
     </div>
   </aside>
 </main>`
+bindCampusPicker(campusKey, '2d')
 const q = <T extends Element>(sel: string) => app.querySelector<T>(sel)!
 const svg = q<SVGSVGElement>('#flat-canvas')
 const overlay = q<SVGGElement>('#flat-route')
@@ -196,9 +198,9 @@ const setSelection = (index: number | null, detail = '', level?: number): void =
   place.hidden = !building
   if (!building) { place.replaceChildren(); return }
   const floor = building.floors?.find((f) => f.level === level) ?? building.floors?.find(f => f.level === 0)
-  const alias = campusNames[building.id]
+  const alias = shihu ? campusNames[building.id] : undefined
   place.innerHTML = `<div><strong>${esc(detail || building.name)}${alias ? ' · '+alias : ''}</strong>
-    <p>${detail ? esc(building.name)+' · ' : ''}${isLibraryPlan(building) ? libraryNote : building.indoorSource === 'draft' ? '推测室内布局 · 门点未核验' : floor ? '楼层资料 · 待核验' : pointOnly(building) ? '仅为估计点位 · 楼址待核' : '室外地点'}</p></div>
+    <p>${detail ? esc(building.name)+' · ' : ''}${isLibraryPlan(building) ? libraryNote : building.indoorSource === 'draft' ? '推测室内布局 · 门点未核验' : floor ? '楼层资料 · 待核验' : shihu && pointOnly(building) ? '仅为估计点位 · 楼址待核' : '室外地点'}</p></div>
     ${isLibraryPlan(building) ? `<a href="./structure.html?floor=${(floor?.level ?? 0) + 1}">查看图书馆 11 层分解模型</a>` : ''}
     <div class="flat-place-actions"><button type="button" data-end="from">设为起点</button><button type="button" data-end="to">去这里</button></div>
     ${floor ? `<div class="draft-floors">${building.floors!.map(f => `<button type="button" data-level="${f.level}" aria-pressed="${floor.level === f.level}">${esc(f.name || String(f.level + 1)+'F')}</button>`).join('')}</div>

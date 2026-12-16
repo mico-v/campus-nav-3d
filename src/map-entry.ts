@@ -1,7 +1,14 @@
+import { campuses, campusFromUrl } from './core/campuses'
+
 // Keep the 2D map usable even when the device cannot create a WebGL context.
 // Load it before the 3D entry when requested so it does not need a GPU.
-const mode = new URL(location.href).searchParams.get('view')
-if (mode === '2d') {
+const url = new URL(location.href)
+const key = campusFromUrl(url)
+if (key) document.title = campuses[key].name + '导航 · CampusNav'
+if (!key || !campuses[key].ready) {
+  const { showWaiting } = await import('./ui/campus-waiting')
+  showWaiting(key)
+} else if (url.searchParams.get('view') === '2d') {
   await import('./flat-map')
 } else {
   try {

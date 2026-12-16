@@ -1,0 +1,10 @@
+{
+  "zones": [],
+  "buildings": [],
+  "roads": [],
+  "waters": [],
+  "fields": [],
+  "trees": [],
+  "pois": [],
+  "roadNetwork": { "nodes": [], "edges": [] }
+}

@@ -11,6 +11,8 @@
     "verify:nav": "node scripts/verify-nav.mjs",
     "verify:mobile-map": "node scripts/verify-mobile-map.mjs",
     "verify:shihu": "node scripts/verify-shihu.mjs",
+    "verify:campuses": "node scripts/verify-campuses.mjs",
+    "validate:tianping": "node --experimental-strip-types packages/campus-cli/src/main.ts validate packs/usts-tianping-campus",
     "verify:structure": "node scripts/verify-structure.mjs",
     "export:structure": "node scripts/export-structure.mjs",
     "backup": "node scripts/backup.mjs",

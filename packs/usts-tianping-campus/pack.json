@@ -1,0 +1,12 @@
+{
+  "schema": "campus-pack/2",
+  "id": "usts-tianping-campus",
+  "name": "苏州科技大学 · 天平校区",
+  "crs": "local-meters",
+  "bounds": {
+    "min": [-100, -100],
+    "max": [100, 100]
+  },
+  "units": "meter",
+  "license": "CC-BY-SA-4.0"
+}
