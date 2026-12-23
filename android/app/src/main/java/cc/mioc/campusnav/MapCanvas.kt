@@ -24,7 +24,12 @@ fun CampusMap(campus: Campus, place: Place?, walk: Walk?, step: Step?, overview:
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     val points = remember(place, walk, step, overview) {
         step?.let { listOf(it.at) } ?: walk?.line ?: place?.outline?.ifEmpty { listOf(place.center) }
-            ?: campus.places.flatMap { it.outline }
+            ?: if (overview == 0) {
+                val focus = campus.places.firstOrNull { it.id == "place-03" }?.center
+                    ?: campus.places.first { it.kind == "library" }.center
+                val half = if (campus.places.any { it.id == "place-03" }) 400f else 209f
+                listOf(focus - Offset(half,half), focus + Offset(half,half))
+            } else campus.places.flatMap { it.outline }
     }
     val bounds = remember(points) { Rect(points.minOf { it.x }, points.minOf { it.y },
         points.maxOf { it.x }, points.maxOf { it.y }) }
@@ -83,7 +88,7 @@ fun CampusMap(campus: Campus, place: Place?, walk: Walk?, step: Step?, overview:
             else -> 2
         } }) {
             val pos = project(b.center)
-            val text = b.name.replace("学生宿舍","").replace("号楼","舍")
+            val text = if (b.name.startsWith("学生宿舍")) b.name.removePrefix("学生宿舍").replace("号楼","舍") else b.name
             paint.textSize = (10.dp.toPx() + scale * .6f).coerceAtMost(16.dp.toPx())
             val half = paint.measureText(text) / 2 + 4.dp.toPx()
             val box = Rect(pos.x - half, pos.y - paint.textSize, pos.x + half, pos.y + paint.textSize)

@@ -70,10 +70,12 @@ private fun Navigation(key: String, data: Campus, switch: () -> Unit) {
     val to = data.places.find { it.id == toId }
     val place = data.places.find { it.id == selectedId }
     val planning = from != null && to != null
-    val walk by key(fromId, toId) { produceState<Walk?>(null, fromId, toId) {
-        value = null
-        if (planning) value = withContext(Dispatchers.IO) { parseWalk(ctx.readAsset("$key/$fromId.json"),toId) }
-    }
+    val walk by key(fromId, toId) {
+        produceState<Walk?>(null) {
+            if (planning) value = withContext(Dispatchers.IO) {
+                parseWalk(ctx.readAsset("$key/$fromId.json"), toId)
+            }
+        }
     }
     val route = walk
     fun clear() {
@@ -88,7 +90,15 @@ private fun Navigation(key: String, data: Campus, switch: () -> Unit) {
         recent = (listOf(b.id) + recent).distinct().take(8)
         prefs.edit().putString("recent",recent.joinToString(",")).apply()
         when (panel) {
-            "起点" -> { fromId = b.id; selectedId = ""; cursor = -1 }
+            "起点" -> {
+                fromId = b.id
+                selectedId = ""
+                cursor = -1
+                if (toId.isEmpty()) {
+                    open("终点")
+                    return
+                }
+            }
             "终点" -> { toId = b.id; selectedId = ""; cursor = -1 }
             else -> { clear(); selectedId = b.id }
         }
@@ -119,7 +129,9 @@ private fun Navigation(key: String, data: Campus, switch: () -> Unit) {
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CampusMap(data,place,route,route?.steps?.getOrNull(cursor),overview,Modifier.fillMaxSize(),::choose)
-            FilledTonalButton(onClick = ::clear, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) { Text("全图") }
+            FilledTonalButton(onClick = ::clear, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
+                Text(if (planning) "退出路线" else "全图")
+            }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
             when {

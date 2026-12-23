@@ -1,6 +1,6 @@
 # CampusNav 3D
 
-目前优先把苏州科技大学石湖校区做成可从校门走到教室门口的地图；保留多校区复用能力。项目基于 **Vite + TypeScript + Three.js** 构建，配套 `campus-pack/2` 空间数据规范、校验/导入/打包 CLI、零外部依赖的 Node 自托管读写服务以及 Android Material 3 原生壳。
+目前优先把苏州科技大学石湖校区做成可从校门走到教室门口的地图；保留多校区复用能力。项目基于 **Vite + TypeScript + Three.js** 构建，配套 `campus-pack/2` 空间数据规范、校验/导入/打包 CLI、零外部依赖的 Node 自托管读写服务以及 [Android 离线客户端](android/README.md)。
 
 - 线上站点：`https://map.mioc.cc/`（GitHub Pages 镜像：`https://mico-v.github.io/campus-nav-3d/`）
 - [校园建模操作手册](docs/campus-modeling.md) · [天平校区采集清单与接入步骤](docs/tianping-handoff.md) · [切换到天平校区](https://map.mioc.cc/demo.html?campus=tianping&view=3d)（室外初版） · [西门到 16 舍步行示意](https://map.mioc.cc/demo.html?campus=tianping&view=2d&from=tp-west-gate&to=tp-dorm-16)
@@ -20,7 +20,7 @@
 | 校园地图 | `demo.html` / `demo.html?view=2d` | 三维浏览、室内样板、二维搜索与步行路线预览；目前仅导到建筑附近 |
 | 石湖图书馆 | `structure.html?floor=3` | 按馆内导览图转绘 1–11 层，可分层旋转、俯视、点击和检索。阶梯教室、围合庭院为独立示例。 |
 | 地图编辑器 | `editor.html` | 2D/3D 建筑与路网拓扑编辑、室内平面（楼层/房间多边形/门点/竖向交通）建模、统一校验与导出 |
-| Android 原生壳 | `apps/android/` | Kotlin + Jetpack Compose + Material 3 容器，承载 `demo.html?shell=1`，支持原生搜索深链、离线重试与动态主题桥接 |
+| [Android 试用版](https://github.com/mico-v/campus-nav-3d/releases) | `android/` | Kotlin + Jetpack Compose，离线二维地图、步行路线、收藏及本地三维模型 |
 
 ---
 
@@ -54,8 +54,8 @@ campus-nav-3d/
 │   ├── campus-cli/             # 命令行工具：validate / import / bundle
 │   └── campus-pack-store/      # FilePackStore / MemoryPackStore 与 /api/* HTTP 路由处理器
 ├── apps/
-│   ├── server/                 # 自托管 Node 服务（静态站点 + 在线读写与导入导出 API）
-│   └── android/                # Android Material 3 原生壳工程
+│   └── server/                 # 自托管 Node 服务（静态站点 + 在线读写与导入导出 API）
+├── android/                    # Android 离线导航客户端
 ├── src/
 │   ├── core/                   # 跨 2D/3D 共享视图状态与深链意图模型
 │   ├── deeplink/               # URL 深链解析（?q= / ?building=&level= / ?from=&to=&mode= / /go）

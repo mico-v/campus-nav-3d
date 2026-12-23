@@ -9,7 +9,7 @@
 1. **通用校区数据包（`campus-pack/2`）与命令行工具**：将单个校区的元信息、室外建筑/路网/水系/场地、室内楼层/房间/门点/竖向连接收敛为独立版本化目录（如 `packs/usts-tianping/`），其他学校或园区替换数据包即可复用整套渲染、寻路与编辑管线。
 2. **浏览器端多页站点（4 个 HTML 入口）**：项目首页（`index.html`）、立项计划报告（`plan.html`）、三维交互导航地图（`demo.html`）与二维/三维一体化地图编辑器（`editor.html`）。
 3. **零外部运行时依赖的自托管服务（`apps/server`）**：在需要在线编辑落盘、导入导出备份与多包管理时，单进程同时提供静态站点与 `/api/*` 读写接口。
-4. **Android Material 3 原生壳（`apps/android`）**：通过受控 `WebView`、域名/路径白名单、JS 桥与系统级主题令牌承载 `demo.html?shell=1`。
+4. **Android 离线导航（`apps/android`）**：Kotlin 读取本地地图和步行预览数据。三维通过 WebViewAssetLoader 加载 APK 内的地图场景。
 
 ---
 
@@ -24,7 +24,7 @@ flowchart TD
     Demo["demo.html<br/>src/main.ts"]
     Editor["editor.html<br/>src/editor/main.ts"]
     ServerApp["自托管进程<br/>apps/server/"]
-    AndroidApp["Android 原生壳<br/>apps/android/"]
+    AndroidApp["Android 客户端<br/>android/"]
   end
 
   subgraph L4["4. 渲染与界面组件 (Rendering & UI)"]
@@ -59,7 +59,7 @@ flowchart TD
   Editor --> EditorUI
   Editor --> Scene
   Editor --> DataAdapter
-  AndroidApp -. "URL 深链 + ShellBridge + CSS 令牌" .-> Demo
+  AndroidApp -. "本地三维地图" .-> Demo
   ServerApp --> PackStore
   MapUI --> Theme
   EditorUI --> Theme
@@ -91,7 +91,7 @@ flowchart TD
 | `packages/campus-cli/` | 包存储与工具链 | `campus-validate`（几何/拓扑/命名/Schema 检查）、`import`（OSM GeoJSON 导入）、`bundle`（打包清单与哈希） |
 | `packages/campus-pack-store/` | 包存储与工具链 | 零外部依赖的 `FilePackStore`、`MemoryPackStore` 及 `/api/{health,packs,campus,export,import}` HTTP 路由处理器 |
 | `apps/server/` | 应用入口层 | 自托管 Node HTTP 服务：组合 `campus-pack-store` API 与 `dist/` 静态资源托管、缓存策略、构建版本探针 |
-| `apps/android/` | 应用入口层 | Kotlin + Jetpack Compose + Material 3 原生壳：搜索深链、底部栏、离线重试横幅、JS 桥与颜色令牌守卫 |
+| `android/` | 应用入口层 | Kotlin + Jetpack Compose + Material 3 离线地图、地点搜索、收藏和分步路线 |
 | `src/core/` | 领域核心层 | 跨 2D/3D 共享的 `ViewState`（图层开关、选中态）与深链意图回落模型 |
 | `src/deeplink/` | 领域核心层 | 统一 URL 解析器：同时支持 `?q=`、`?building=&level=`、`?from=&to=&mode=` 与 `/go?...` |
 | `src/data/` | 领域核心层 | 数据类型、`campus-pack/2` 适配器、在线 `/api/campus` 探测与回落、路网拓扑生成与归一化、室内外校验 |
@@ -156,4 +156,4 @@ flowchart TD
 | 生产构建与分包 | `npm run build` | 4 个 HTML 入口构建、`build-info.json` 注入、分包产物生成 |
 | 部署配置一致性 | `npm run deploy:check` | `deploy/` 下 systemd、Caddy 片段与环境变量模板交叉校验 |
 | 自托管端到端验收 | `npm run e2e:selfhost` | 真实子进程起 `apps/server`：探活、写鉴权、保存落盘、进程重启持久化、导出备份与静态回落 |
-| Android 主题令牌守卫 | `bash apps/android/tools/assert-theme-tokens.sh` | 确保除 `CampusNavTheme.kt` 外无任何硬编码 ARGB 十六进制色值 |
+| Android 主题令牌守卫 | `bash android/tools/assert-theme-tokens.sh` | 确保除 `CampusNavTheme.kt` 外无任何硬编码 ARGB 十六进制色值 |

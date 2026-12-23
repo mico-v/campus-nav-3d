@@ -7,3 +7,6 @@ local.properties
 .idea/
 .DS_Store
 app/src/main/assets/map/
+*.keystore
+*.jks
+*.p12

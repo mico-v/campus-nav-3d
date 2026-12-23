@@ -1,5 +1,5 @@
 import { createServer } from 'vite'
-import { cp, mkdir, writeFile } from 'node:fs/promises'
+import { cp, mkdir, writeFile, readFile } from 'node:fs/promises'
 const assets = 'android/app/src/main/assets'
 await mkdir(assets, {recursive:true})
 const vite = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},appType:'custom'})
@@ -13,8 +13,7 @@ try {
     const buildings = data.buildings.map(b => ({
       id:b.id,name:b.name,category:b.category,center:b.position,
       outline:(key==='shihu'?exterior(b):b).footprint ?? [],
-
-      terms:[campusNames[b.id],...b.aliases??[],...b.floors?.flatMap(f=>f.rooms?.map(r=>r.name)??[])??[]].filter(Boolean),
+      terms:[campusNames[b.id], ...(b.aliases ?? []), ...(b.floors?.flatMap(f => f.rooms?.map(r => r.name) ?? []) ?? [])].filter(Boolean),
     }))
     await mkdir(assets+'/'+key,{recursive:true})
     for (const [i,origin] of buildings.entries()) {
@@ -40,3 +39,8 @@ try {
 for (const file of ['demo.html','structure.html','assets','models','favicon.svg']) {
   await cp('dist/'+file,assets+'/map/'+file,{recursive:true})
 }
+
+// The native toolbar owns campus switching, 2D and the return action.
+const page = assets + '/map/demo.html'
+const html = await readFile(page, 'utf8')
+await writeFile(page, html.replace('</head>', '<style>.appbar :is(.brand,.site-nav,.campus-picker,.map-flat-link),.flat-bar :is(.flat-brand,.campus-picker,.flat-mode){display:none!important}</style></head>'))

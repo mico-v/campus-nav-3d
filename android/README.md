@@ -1,40 +1,32 @@
-# apps/android — 原生壳
+# 校园导航 Android 客户端
 
-Android 原生壳：Kotlin + Jetpack Compose + Material 3，单 Activity 内用 WebView 承载
-`https://map.mioc.cc/demo.html?shell=1` 地图页。站点首页、计划报告（`plan.html`）与
-编辑器只部署在 GitHub Pages，不进壳 —— 壳内点到的站内介绍页会被 `UrlPolicy.isNonAppPage`
-拦下。地图渲染仍由 web 侧负责，壳只补系统集成（状态栏、返回键、外链、离线兜底）。
+[试用包与校验文件](https://github.com/mico-v/campus-nav-3d/releases) · Android 7.0 及以上。安装 CampusNav.apk 后直接进入二维导航。支持双指缩放、双击放大、点选建筑和全图。左上角切换石湖和天平，系统返回键逐级退出。校区偏好、最近访问与收藏保存在本机。
 
-## 为什么不是 Capacitor
+## 地图和路线
 
-2026-11-18 定：原生壳自己写。需要的是返回键、深链、离线兜底这三件系统级行为，
-Capacitor 会多带一层运行时与桥，收益对不上成本。
+- Kotlin 与 Jetpack Compose Canvas 绘制二维地图。输入“一教”或“C4-302”定位所属楼，点“去这里”再选起点。也可点“步行路线”依次选择起终点。分享按钮交给系统发送对应的网页版链接。
+- 通过 `tools/maps.mjs` 将两校区的轮廓、道路、房间别名和现有步行寻路结果写入 `app/src/main/assets/`。每个起点一个 JSON，按终点读取折线和转弯提示。无可用路线时保留提示。地图未做定位配准，路线仅示意到楼附近，不提供实时 GPS 导航。石湖轮廓参考 [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，天平参考 [易制地图及学校官网](../docs/tianping-handoff.md)。
+- 点 3D 进入本地 WebView。通过 WebViewAssetLoader 加载随包的 Three.js 场景及 GLB，系统 WebView 需要支持 WebGL。无联网权限。三维中的临时操作不改写二维起终点。室内图与现场可能不同。
 
-## Material 3 约定
+## 从仓库根目录构建
 
-- 颜色只走 `MaterialTheme.colorScheme`；`tools/assert-theme-tokens.sh` 在 CI 里挡住主题外的硬编码色值。
-- Android 12 及以上用动态取色，低版本回落与 web 落地页同一支靛蓝种子色（`ui/CampusNavTheme.kt`）。
-- 组件只用 Compose Material 3：`Scaffold` + `TopAppBar` + `Button` + `Surface`。
+使用 Node 22、JDK 17、Gradle 8.14.3 和 Android SDK 35。先生成三维资源，随后可用 Android Studio 打开 android 目录。生成的 map 子目录不入库，二维 JSON 由仓库保存。数据修改时重新执行生成命令并检查差异。
 
-## 目录
-
-```text
-app/src/main/java/cc/mioc/campusnav/
-  MainActivity.kt        # Scaffold、TopAppBar、离线面板、返回键
-  ui/CampusNavTheme.kt   # Material 3 双主题 + 动态取色
-  web/ShellWebView.kt    # WebView 实例与外链分派
-  web/UrlPolicy.kt       # 站内判定、返回键策略、离线判定（纯 JVM，可单测）
-app/src/test/java/...    # UrlPolicyTest（JVM 单测，不需要模拟器）
+```sh
+npm ci
+npm run build
+node android/tools/maps.mjs
+bash android/tools/assert-theme-tokens.sh
+gradle -p android :app:testReleaseUnitTest :app:assembleDebug
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## 本地与 CI
+飞行模式验收建议依次检查石湖二号门至 C4、切换天平、西门至 16 舍、下一步和返回、收藏、旋转屏幕、3D 模型以及重启后的校区和收藏。
 
-本机没有 Android SDK，构建统一在 GitHub Actions（`.github/workflows/android.yml`，
-`ubuntu-latest` 自带 SDK）：
+## 发布预览版本
 
-```bash
-gradle :app:assembleDebug :app:testDebugUnitTest
-```
+修改 app/build.gradle.kts 的 versionName、递增 versionCode。将已验证的提交推至主分支，创建对应标签，例如 `git tag android-v0.1.0` 后执行 `git push origin android-v0.1.0`。不要复用已发布的标签。
 
-当前没有提交 Gradle wrapper，CI 用 `gradle/actions/setup-gradle` 指定版本（8.14.3）。
-wrapper 待 M4-N2 之前补上，届时 CI 改成 `./gradlew`。
+[Android 工作流](../.github/workflows/android.yml) 重新打包地图、运行单测、编译 Release、签名并校验 APK，检查关键资源。仅 android-v 开头的标签触发 GitHub 预发布，附件包括 CampusNav.apk 与 SHA256SUMS。下载后在同一目录执行 `sha256sum -c SHA256SUMS`。
+
+默认使用构建机生成的一次性试用签名。不同签名无法直接覆盖安装，卸载会清除本机收藏。稳定发布前请在 GitHub Actions Secrets 配置 ANDROID_KEYSTORE_BASE64（仅含一个私钥的 keystore 的 Base64）及 ANDROID_STORE_PASSWORD（库和私钥使用相同口令）。私钥另行离线备份，禁止提交到 Git。
