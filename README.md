@@ -20,7 +20,7 @@
 | 校园地图 | `demo.html` / `demo.html?view=2d` | 三维浏览、室内样板、二维搜索与步行路线预览；目前仅导到建筑附近 |
 | 石湖图书馆 | `structure.html?floor=3` | 按馆内导览图转绘 1–11 层，可分层旋转、俯视、点击和检索。阶梯教室、围合庭院为独立示例。 |
 | 地图编辑器 | `editor.html` | 2D/3D 建筑与路网拓扑编辑、室内平面（楼层/房间多边形/门点/竖向交通）建模、统一校验与导出 |
-| [Android 试用版](https://github.com/mico-v/campus-nav-3d/releases) | `android/` | Kotlin + Jetpack Compose，离线二维地图、步行路线、收藏及本地三维模型 |
+| [Android 正式版](https://github.com/mico-v/campus-nav-3d/releases) | `android/` | Kotlin + Jetpack Compose，离线二维地图、步行路线、收藏及本地三维模型 |
 
 ---
 

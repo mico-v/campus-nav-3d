@@ -1,6 +1,6 @@
 # 校园导航 Android 客户端
 
-[试用包与校验文件](https://github.com/mico-v/campus-nav-3d/releases) · Android 7.0 及以上。安装 CampusNav.apk 后直接进入二维导航。支持双指缩放、双击放大、点选建筑和全图。左上角切换石湖和天平，系统返回键逐级退出。校区偏好、最近访问与收藏保存在本机。
+[正式包与校验文件](https://github.com/mico-v/campus-nav-3d/releases) · Android 7.0 及以上。安装 CampusNav.apk 后直接进入二维导航。支持双指缩放、双击放大、点选建筑和全图。左上角切换石湖和天平，系统返回键逐级退出。校区偏好、最近访问与收藏保存在本机。
 
 ## 地图和路线
 
@@ -23,10 +23,10 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 
 飞行模式验收建议依次检查石湖二号门至 C4、切换天平、西门至 16 舍、下一步和返回、收藏、旋转屏幕、3D 模型以及重启后的校区和收藏。
 
-## 发布预览版本
+## 发布正式版本
 
 修改 app/build.gradle.kts 的 versionName、递增 versionCode。将已验证的提交推至主分支，创建对应标签，例如 `git tag android-v0.1.0` 后执行 `git push origin android-v0.1.0`。不要复用已发布的标签。
 
-[Android 工作流](../.github/workflows/android.yml) 重新打包地图、运行单测、编译 Release、签名并校验 APK，检查关键资源。仅 android-v 开头的标签触发 GitHub 预发布，附件包括 CampusNav.apk 与 SHA256SUMS。下载后在同一目录执行 `sha256sum -c SHA256SUMS`。
+[Android 工作流](../.github/workflows/android.yml) 重新打包地图、运行单测、编译 Release、签名并校验 APK，检查关键资源。仅 android-v 开头的标签触发 GitHub 正式发布，附件包括 CampusNav.apk 与 SHA256SUMS。下载后在同一目录执行 `sha256sum -c SHA256SUMS`。
 
-默认使用构建机生成的一次性试用签名。不同签名无法直接覆盖安装，卸载会清除本机收藏。稳定发布前请在 GitHub Actions Secrets 配置 ANDROID_KEYSTORE_BASE64（仅含一个私钥的 keystore 的 Base64）及 ANDROID_STORE_PASSWORD（库和私钥使用相同口令）。私钥另行离线备份，禁止提交到 Git。
+标签发布固定使用仓库 GitHub Actions Secrets 中的正式签名：ANDROID_KEYSTORE_BASE64（仅含一个私钥的 keystore 的 Base64）及 ANDROID_STORE_PASSWORD（库和私钥使用相同口令），缺失时工作流直接失败。后续版本沿用同一签名即可直接覆盖安装。私钥和口令另行离线备份，禁止提交到 Git。

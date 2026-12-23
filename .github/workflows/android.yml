@@ -31,7 +31,7 @@ jobs:
       - run: bash android/tools/assert-theme-tokens.sh
       - name: Build and test offline client
         run: gradle -p android :app:testReleaseUnitTest :app:assembleRelease --no-daemon --console=plain
-      - name: Sign preview and check assets
+      - name: Sign release and check assets
         env:
           STORE: ${{ startsWith(github.ref, 'refs/tags/android-v') && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
           PASSWORD: ${{ startsWith(github.ref, 'refs/tags/android-v') && secrets.ANDROID_STORE_PASSWORD || '' }}
@@ -39,10 +39,13 @@ jobs:
           set -eu
           apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          if [[ -n "$STORE" ]]; then
+          if [[ -n "$STORE" && -n "$PASSWORD" ]]; then
             echo "$STORE" | base64 -d > "$RUNNER_TEMP/app.jks"
+          elif [[ "$GITHUB_REF" == refs/tags/android-v* ]]; then
+            echo "::error::Release tags require ANDROID_KEYSTORE_BASE64 and ANDROID_STORE_PASSWORD"
+            exit 1
           else
-            echo "::warning::Temporary signing key for this preview only"
+            echo "::warning::Temporary signing key for this non-release build only"
             export PASSWORD=$(openssl rand -hex 24)
             keytool -genkeypair -keystore "$RUNNER_TEMP/app.jks" -storepass:env PASSWORD -keypass:env PASSWORD -alias campus -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=CampusNav Preview"
           fi
@@ -73,5 +76,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
-            --title "校园导航 · $GITHUB_REF_NAME" --notes "Android 7.0+ 离线试用版。安装 CampusNav.apk。二维导航使用 Kotlin，三维需要支持 WebGL 的系统 WebView。路线仅供示意。试用签名可能变化，若无法覆盖安装需先卸载，收藏会被清除。" CampusNav.apk SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "校园导航 · $GITHUB_REF_NAME" --notes "Android 7.0+ 离线版。安装 CampusNav.apk。二维导航使用 Kotlin，三维需要支持 WebGL 的系统 WebView。路线仅供示意。本版本使用正式发布签名，后续版本沿用同一签名，可直接覆盖安装。" CampusNav.apk SHA256SUMS
