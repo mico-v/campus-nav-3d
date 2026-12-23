@@ -1,0 +1,105 @@
+package cc.mioc.campusnav
+
+import android.graphics.Paint
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.MaterialTheme
+
+@Composable
+fun CampusMap(campus: Campus, place: Place?, walk: Walk?, step: Step?, overview: Int,
+              modifier: Modifier, select: (Place) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; isFakeBoldText = true } }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val points = remember(place, walk, step, overview) {
+        step?.let { listOf(it.at) } ?: walk?.line ?: place?.outline?.ifEmpty { listOf(place.center) }
+            ?: campus.places.flatMap { it.outline }
+    }
+    val bounds = remember(points) { Rect(points.minOf { it.x }, points.minOf { it.y },
+        points.maxOf { it.x }, points.maxOf { it.y }) }
+    val fit = minOf(viewport.width / bounds.width.coerceAtLeast(155f),
+        viewport.height / bounds.height.coerceAtLeast(155f)).coerceAtLeast(.01f) * .86f
+    var scale by remember(bounds, viewport, overview) { mutableFloatStateOf(fit) }
+    var center by remember(bounds, viewport, overview) { mutableStateOf(bounds.center) }
+    val middle = Offset(viewport.width / 2f, viewport.height / 2f)
+    fun project(p: Offset) = (p - center) * scale + middle
+    fun zoom(factor: Float, at: Offset, pan: Offset) {
+        val next = (scale * factor).coerceIn(.12f, 90f)
+        center += (at - middle) / scale - (at - middle + pan) / next
+        scale = next
+    }
+    Canvas(modifier.onSizeChanged { viewport = it }
+        .pointerInput(viewport, bounds, overview) { detectTransformGestures { at, pan, z, _ -> zoom(z, at, pan) } }
+        .pointerInput(viewport, bounds, overview) {
+            detectTapGestures(onDoubleTap = { zoom(2f, it, Offset.Zero) }) { tap ->
+                campus.places.minByOrNull { (project(it.center) - tap).getDistance() }?.let { p ->
+                    val radius = p.outline.maxOfOrNull { (it - p.center).getDistance() } ?: 0f
+                    if ((project(p.center) - tap).getDistance() <= maxOf(25.dp.toPx(), radius * scale)) select(p)
+                }
+            }
+        }) {
+        drawRect(colors.tertiaryContainer.copy(alpha = .38f))
+        fun path(line: List<Offset>) = Path().apply {
+            line.forEachIndexed { i, point ->
+                val p = project(point)
+                if (i == 0) moveTo(p.x, p.y) else lineTo(p.x, p.y)
+            }
+        }
+        campus.water.forEach { drawPath(path(it), colors.primary.copy(alpha = .36f)) }
+        campus.fields.forEach { drawPath(path(it), colors.tertiary.copy(alpha = .48f)) }
+        campus.roads.forEach { drawPath(path(it), colors.surface, style = Stroke(maxOf(2.dp.toPx(), scale * 5), cap = StrokeCap.Round)) }
+        for (b in campus.places) {
+            val fill = when {
+                b == place -> colors.primary
+                b.kind == "library" || b.kind == "gate" -> colors.tertiary
+                b.kind == "dorm" -> colors.secondary.copy(alpha = .5f)
+                else -> colors.primary.copy(alpha = .4f)
+            }
+            drawPath(path(b.outline), fill)
+            drawPath(path(b.outline), colors.surface, style = Stroke(1.dp.toPx()))
+        }
+        walk?.let {
+            val route = path(it.line)
+            drawPath(route, colors.surface, style = Stroke(8.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(route, colors.primary, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
+            drawCircle(colors.primary, 7.dp.toPx(), project(it.line.first()))
+            drawCircle(colors.error, 7.dp.toPx(), project(it.line.last()))
+        }
+        val taken = mutableListOf<Rect>()
+        for (b in campus.places.sortedBy { when {
+            it == place -> 0
+            it.kind in listOf("gate","library","canteen") -> 1
+            else -> 2
+        } }) {
+            val pos = project(b.center)
+            val text = b.name.replace("学生宿舍","").replace("号楼","舍")
+            paint.textSize = (10.dp.toPx() + scale * .6f).coerceAtMost(16.dp.toPx())
+            val half = paint.measureText(text) / 2 + 4.dp.toPx()
+            val box = Rect(pos.x - half, pos.y - paint.textSize, pos.x + half, pos.y + paint.textSize)
+            if (box.left < 0 || box.right > size.width || box.top < 0 || box.bottom > size.height || taken.any { it.overlaps(box) }) continue
+            taken.add(box)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3.dp.toPx()
+            paint.color = colors.surface.toArgb()
+            drawContext.canvas.nativeCanvas.drawText(text,pos.x,pos.y + paint.textSize * .35f,paint)
+            paint.style = Paint.Style.FILL
+            paint.color = colors.onSurface.toArgb()
+            drawContext.canvas.nativeCanvas.drawText(text,pos.x,pos.y + paint.textSize * .35f,paint)
+        }
+        step?.let {
+            drawCircle(colors.surface, 11.dp.toPx(), project(it.at))
+            drawCircle(colors.primary, 8.dp.toPx(), project(it.at))
+        }
+    }
+}

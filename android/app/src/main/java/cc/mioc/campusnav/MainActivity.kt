@@ -1,44 +1,28 @@
 package cc.mioc.campusnav
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
-import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cc.mioc.campusnav.ui.CampusNavTheme
-import cc.mioc.campusnav.ui.CampusSearchBar
-import cc.mioc.campusnav.ui.ShellBottomBar
-import cc.mioc.campusnav.web.BackPolicy
-import cc.mioc.campusnav.web.SearchUrlPolicy
-import cc.mioc.campusnav.web.ShellWebView
-import cc.mioc.campusnav.web.UrlPolicy
-import cc.mioc.campusnav.web.rememberShellThemeTokens
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,151 +30,168 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             CampusNavTheme {
-                CampusNavApp(onFinish = { finish() })
-            }
-        }
-    }
-}
-
-@Composable
-fun CampusNavApp(onFinish: () -> Unit) {
-    var reloadToken by remember { mutableIntStateOf(0) }
-    var searchUrl by remember { mutableStateOf(UrlPolicy.ENTRY_URL) }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var selectedTab by remember { mutableIntStateOf(0) }
-    var pageCanGoBack by remember { mutableStateOf(false) }
-    var isOffline by remember { mutableStateOf(false) }
-    var pageTitle by remember { mutableStateOf("石湖校区 3D 校园导航") }
-    val darkTheme = isSystemInDarkTheme()
-    val themeTokens = rememberShellThemeTokens(darkTheme)
-
-    val canGoBack = webView?.canGoBack() == true || pageCanGoBack
-    BackHandler(enabled = canGoBack || selectedTab != 0) {
-        if (selectedTab != 0) {
-            selectedTab = 0
-        } else {
-            when (BackPolicy.onBack(canGoBack)) {
-                BackPolicy.Action.WEB_VIEW_BACK -> webView?.goBack()
-                BackPolicy.Action.FINISH_ACTIVITY -> onFinish()
-            }
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            CampusSearchBar(
-                onSearch = { keyword ->
-                    SearchUrlPolicy.buildSearchUrl(keyword)?.let {
-                        searchUrl = it
-                        selectedTab = 0
-                        reloadToken += 1
-                    }
-                },
-                onOpenMap = { selectedTab = 0 },
-            )
-        },
-        bottomBar = {
-            ShellBottomBar(selected = selectedTab, onSelect = { selectedTab = it })
-        },
-    ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            ShellWebView(
-                reloadToken = reloadToken,
-                modifier = Modifier.fillMaxSize(),
-                url = searchUrl,
-                themeTokens = themeTokens,
-                onWebViewReady = { webView = it },
-                onTitleChanged = { title -> if (title.isNotBlank()) pageTitle = title },
-                onBackStateChanged = { pageCanGoBack = it },
-                onOfflineChange = { isOffline = it },
-            )
-
-            if (isOffline && selectedTab == 0) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "网络连接不可用，地图主页面加载失败",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        TextButton(onClick = { reloadToken += 1 }) {
-                            Text(text = "重试")
+                val prefs = remember { getSharedPreferences("navigation", Context.MODE_PRIVATE) }
+                var campus by rememberSaveable { mutableStateOf(prefs.getString("campus","shihu")!!) }
+                Surface(Modifier.fillMaxSize()) {
+                    key(campus) {
+                        val data by produceState<Campus?>(null, campus) {
+                            value = withContext(Dispatchers.IO) { parseCampus(readAsset("$campus.json")) }
+                        }
+                        val ready = data
+                        if (ready == null) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                        else Navigation(campus, ready) {
+                            campus = if (campus == "shihu") "tianping" else "shihu"
+                            prefs.edit().putString("campus",campus).apply()
                         }
                     }
                 }
             }
-
-            if (selectedTab == 1) {
-                ShellProfileSheet(
-                    pageTitle = pageTitle,
-                    darkTheme = darkTheme,
-                    isOffline = isOffline,
-                    onBackToMap = { selectedTab = 0 },
-                    onReloadMap = {
-                        selectedTab = 0
-                        reloadToken += 1
-                    },
-                )
-            }
         }
     }
 }
 
+private fun Context.readAsset(path: String) = assets.open(path).bufferedReader().use { it.readText() }
+
 @Composable
-private fun ShellProfileSheet(
-    pageTitle: String,
-    darkTheme: Boolean,
-    isOffline: Boolean,
-    onBackToMap: () -> Unit,
-    onReloadMap: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onBackground,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(text = "CampusNav 3D", style = MaterialTheme.typography.headlineSmall)
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(text = "当前校区与状态", style = MaterialTheme.typography.titleMedium)
-                    Text(text = "页面：$pageTitle", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "网络：${if (isOffline) "离线（可返回地图重试）" else "在线"}",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = "主题：跟随系统（当前为${if (darkTheme) "深色" else "浅色"}）",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = "入口：${UrlPolicy.ENTRY_URL}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = onBackToMap) {
-                    Text(text = "返回三维地图")
-                }
-                OutlinedButton(onClick = onReloadMap) {
-                    Text(text = "重新加载地图")
-                }
-            }
+private fun Navigation(key: String, data: Campus, switch: () -> Unit) {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences(key,Context.MODE_PRIVATE) }
+    var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet())!!.toSet()) }
+    var recent by remember { mutableStateOf(prefs.getString("recent","")!!.split(",").filter(String::isNotBlank)) }
+    var fromId by rememberSaveable { mutableStateOf("") }
+    var toId by rememberSaveable { mutableStateOf("") }
+    var selectedId by rememberSaveable { mutableStateOf("") }
+    var panel by rememberSaveable { mutableStateOf("") }
+    var cursor by rememberSaveable { mutableIntStateOf(-1) }
+    var overview by remember { mutableIntStateOf(0) }
+    var show3D by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val from = data.places.find { it.id == fromId }
+    val to = data.places.find { it.id == toId }
+    val place = data.places.find { it.id == selectedId }
+    val planning = from != null && to != null
+    val walk by key(fromId, toId) { produceState<Walk?>(null, fromId, toId) {
+        value = null
+        if (planning) value = withContext(Dispatchers.IO) { parseWalk(ctx.readAsset("$key/$fromId.json"),toId) }
+    }
+    }
+    val route = walk
+    fun clear() {
+        selectedId = ""
+        fromId = ""
+        toId = ""
+        cursor = -1
+        overview++
+    }
+    fun open(mode: String) { query = ""; panel = mode }
+    fun choose(b: Place) {
+        recent = (listOf(b.id) + recent).distinct().take(8)
+        prefs.edit().putString("recent",recent.joinToString(",")).apply()
+        when (panel) {
+            "起点" -> { fromId = b.id; selectedId = ""; cursor = -1 }
+            "终点" -> { toId = b.id; selectedId = ""; cursor = -1 }
+            else -> { clear(); selectedId = b.id }
         }
+        panel = ""
+    }
+    BackHandler(show3D || panel.isNotEmpty() || place != null || from != null || to != null) {
+        when {
+            show3D -> show3D = false
+            panel.isNotEmpty() -> panel = ""
+            cursor >= 0 -> cursor = -1
+            else -> clear()
+        }
+    }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+        if (show3D) {
+            TextButton(onClick = { show3D = false }) { Text("‹  返回二维导航") }
+            OfflineScene(key, selectedId, fromId, toId)
+            return@Column
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = switch) { Text(if (key == "shihu") "石湖 ⇄" else "天平 ⇄") }
+            Surface(onClick = { open("搜索") }, modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(24.dp)) {
+                Text("搜索楼名、教室", Modifier.padding(14.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(onClick = { show3D = true }) { Text("3D") }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            CampusMap(data,place,route,route?.steps?.getOrNull(cursor),overview,Modifier.fillMaxSize(),::choose)
+            FilledTonalButton(onClick = ::clear, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) { Text("全图") }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+            when {
+                place != null -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(place.name,Modifier.weight(1f),style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TextButton(onClick = {
+                            favorites = if (place.id in favorites) favorites - place.id else favorites + place.id
+                            prefs.edit().putStringSet("favorites",favorites).apply()
+                        }) { Text(if (place.id in favorites) "★ 已收藏" else "☆ 收藏") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { fromId = place.id; selectedId = ""; open("终点") }, Modifier.weight(1f)) { Text("从这里出发") }
+                        Button(onClick = { toId = place.id; selectedId = ""; open("起点") }, Modifier.weight(1f)) { Text("去这里") }
+                    }
+                }
+                from != null || to != null -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { open("起点") }, Modifier.weight(1f)) { Text(from?.name ?: "选起点",maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        TextButton(onClick = { val old = fromId; fromId = toId; toId = old; cursor = -1 }) { Text("⇄") }
+                        TextButton(onClick = { open("终点") },Modifier.weight(1f)) { Text(to?.name ?: "选终点",maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                    if (planning && route == null) Text(if (fromId == toId) "请选不同地点" else "暂无可用步行路线")
+                    if (route != null) {
+                        Text(route.steps.getOrNull(cursor)?.let { "${cursor+1}/${route.steps.size}  ${it.text}" } ?: "步行示意 · 共 ${route.steps.size} 步，终点在建筑附近",maxLines = 2)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT,"https://map.mioc.cc/demo.html?campus=$key&view=2d&from=$fromId&to=$toId")
+                                }
+                                ctx.startActivity(Intent.createChooser(share,"分享步行路线"))
+                            }) { Text("分享") }
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { cursor-- }, enabled = cursor >= 0) { Text(if (cursor == 0) "概览" else "上一步") }
+                            Button(onClick = { if (cursor == route.steps.lastIndex) clear() else cursor++ }) {
+                                Text(if (cursor < 0) "预览路线" else if (cursor == route.steps.lastIndex) "结束" else "下一步")
+                            }
+                        }
+                    }
+                }
+                else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { open("收藏") }) { Text("☆ 收藏") }
+                    TextButton(onClick = { open("最近") }) { Text("最近") }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = { open("起点") }) { Text("步行路线") }
+                }
+            }
+            Text("离线示意 · 未校准 GPS  ·  " + if (key=="shihu") "© OpenStreetMap 贡献者" else "参考易制地图 · 苏科大天平校区",
+                style = MaterialTheme.typography.labelSmall,color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (panel.isNotEmpty()) {
+        AlertDialog(onDismissRequest = { panel = "" },
+            title = { Text(if (panel in listOf("起点","终点")) "选择$panel" else panel) },
+            text = {
+                Column {
+                    OutlinedTextField(query,{ query = it },singleLine = true,placeholder = { Text("输入名称或房号") })
+                    val list = when(panel) {
+                        "最近" -> recent.mapNotNull { id -> data.places.find { it.id == id } }
+                        "收藏" -> data.places.filter { it.id in favorites }
+                        else -> data.places
+                    }.filter { it.match(query) != null }
+                    if (list.isEmpty()) Text("未找到地点", Modifier.padding(16.dp))
+                    LazyColumn(Modifier.heightIn(max = 340.dp)) {
+                        items(list, key = { it.id }) { b ->
+                            ListItem(headlineContent = { Text(b.name) }, supportingContent = {
+                                b.match(query)?.takeIf { it != b.name }?.let { Text(it) }
+                            },modifier = Modifier.clickable { choose(b) })
+                        }
+                    }
+                }
+            },confirmButton = { TextButton(onClick = { panel = "" }) { Text("关闭") } })
     }
 }

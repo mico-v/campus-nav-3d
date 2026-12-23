@@ -1,0 +1,42 @@
+import { createServer } from 'vite'
+import { cp, mkdir, writeFile } from 'node:fs/promises'
+const assets = 'android/app/src/main/assets'
+await mkdir(assets, {recursive:true})
+const vite = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},appType:'custom'})
+try {
+  const {loadMapCampus} = await vite.ssrLoadModule('/src/map-campus.ts')
+  const {walkingGuide} = await vite.ssrLoadModule('/src/navigation/guide.ts')
+  const {planRoute} = await vite.ssrLoadModule('/src/navigation/route.ts')
+  const {exterior, campusNames} = await vite.ssrLoadModule('/src/data/shihu.ts')
+  for (const key of ['shihu','tianping']) {
+    const {data} = await loadMapCampus(key)
+    const buildings = data.buildings.map(b => ({
+      id:b.id,name:b.name,category:b.category,center:b.position,
+      outline:(key==='shihu'?exterior(b):b).footprint ?? [],
+
+      terms:[campusNames[b.id],...b.aliases??[],...b.floors?.flatMap(f=>f.rooms?.map(r=>r.name)??[])??[]].filter(Boolean),
+    }))
+    await mkdir(assets+'/'+key,{recursive:true})
+    for (const [i,origin] of buildings.entries()) {
+      const routes = {}
+      for (const [j,target] of buildings.entries()) {
+        if (i === j) continue
+        const {route} = planRoute(data,i,j)
+        if (!route) continue
+        const steps = walkingGuide(route,data.buildings,key==='shihu')
+        if (steps.length) routes[target.id] = {line:route.geometry, steps}
+      }
+      if (!/^[a-zA-Z0-9_-]+$/.test(origin.id)) throw Error(origin.id)
+      await writeFile(assets+'/'+key+'/'+origin.id+'.json',JSON.stringify(routes))
+    }
+    const roads = data.roadNetwork.segments.filter(s=>s.access.pedestrian && s.kind!=='canal')
+      .map(s=>s.centerline)
+    const water = data.waters.map(w=>w.footprint??w.polygon??[])
+    const fields = data.fields.map(f=>f.footprint??[])
+    console.log(key,buildings.length,roads.length,water.length, fields.length)
+    await writeFile(assets+'/'+key+'.json',JSON.stringify({buildings,roads,water,fields}))
+  }
+} finally { await vite.close() }
+for (const file of ['demo.html','structure.html','assets','models','favicon.svg']) {
+  await cp('dist/'+file,assets+'/map/'+file,{recursive:true})
+}
