@@ -7,6 +7,16 @@ import { buildRoadNetwork, validateRoadNetwork } from '../src/data/roadNetwork'
 import { planRoute } from '../src/navigation/route'
 import { exterior, pointOnly } from '../src/data/shihu'
 import { pointInWorldPolygon } from '../src/scene/displayRules'
+import { gardens } from '../src/scene/shihu-landscape'
+
+it('keeps the C5 classroom cutaway clear of ornamental trees', async () => {
+  const {data} = await loadMapCampus('shihu')
+  const c5 = data.buildings.find(b => b.id === 'place-32')!
+  const plate = c5.floors!.find(f => f.level === 2)!.footprint ?? c5.footprint!
+  const trees = gardens(data)
+  expect(trees.length).toBeGreaterThan(data.trees.length)
+  expect(trees.filter(p => pointInWorldPolygon(p, plate))).toEqual([])
+})
 
 it('splits a closed loop at both crossings, including its closing side', () => {
   const graph = buildRoadNetwork([

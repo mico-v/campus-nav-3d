@@ -341,6 +341,7 @@ const routeState: NavigationRouteState = {
 let player: ReturnType<typeof guidePlayer> | undefined
 function applyRoute(animateCamera = false): void {
   player?.dispose()
+  campus.walkMarker = null
   player = undefined
   if (routeState.origin === null || routeState.destination === null) {
     routeState.summary = null
@@ -471,6 +472,7 @@ function mountWalkingSteps(route: NonNullable<NavigationRouteState['summary']>):
     const bounds = routeOverlay.bounds()
     const vertex = step ? route.geometry.indexOf(step.at) : -1
     routeOverlay.highlight(route,vertex)
+    campus.walkMarker = step?.at ?? null
     if (vertex >= 0) campus.focusWalk(route.geometry,vertex,animate)
     else if (bounds && animate) campus.focusBounds(bounds.center,bounds.size,{ animate:true })
     playback.sync()

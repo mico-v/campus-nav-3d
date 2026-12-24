@@ -106,6 +106,10 @@ try {
   await page.goto(base + '/demo.html?view=3d&from=place-02&to=place-03')
   await page.locator('.walk-controls button').last().tap()
   await snap('route')
+  const gate = page.locator('.map-label').filter({ hasText: /^二号门$/ })
+  assert.ok(await gate.count() > 0)
+  assert.ok(await gate.evaluateAll(labels => labels.every(el => el.style.opacity === '0')),
+    'the gate label must yield to the active navigation arrow')
   assert.deepEqual(errors, [])
 } finally {
   await browser?.close()

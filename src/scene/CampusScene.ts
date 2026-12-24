@@ -162,6 +162,7 @@ export class CampusScene {
   private buildingLabels: BuildingLabelEntry[] = []
   private indoorLabels: IndoorLabelEntry[] = []
   private labelObstacles: Array<{ x: number; y: number; width: number; height: number }> = []
+  walkMarker: [number, number] | null = null
   private indoorCutaway: BuiltIndoorCutaway | null = null
   private indoorState: { buildingIndex: number; level: number; pickedRoomId: string | null } | null = null
   private flattenCurrent = 1
@@ -1547,6 +1548,14 @@ export class CampusScene {
 
     const compact = this.compactMap
     placed.push(...this.labelObstacles)
+    if (this.walkMarker && !this.indoorState) {
+      // Keep the active arrow readable even when it is directly under a gate.
+      const [x,z] = this.walkMarker
+      const p = this.tempVector.set(x,1.5,z).applyMatrix4(this.camera.matrixWorldInverse)
+      const size = Math.max(24, 16 * h / (2 * Math.tan(fovRad / 2) * Math.max(.01, -p.z)))
+      p.applyMatrix4(this.camera.projectionMatrix)
+      if (p.z > -1 && p.z < 1) placed.push({ x: (1+p.x)*w/2, y: (1-p.y)*h/2, width: size, height: size })
+    }
     const tryPlace = (
       el: HTMLElement,
       x: number,

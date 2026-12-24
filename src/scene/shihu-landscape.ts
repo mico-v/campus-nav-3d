@@ -19,12 +19,22 @@ function segmentDistance([x,z]: WorldPoint,[a,b]: WorldPoint,[u,v]: WorldPoint) 
   return Math.hypot(x-a-t*(u-a),z-b-t*(v-b))
 }
 
+// The surveyed exterior and the schematic floor plates can have different
+// outlines. Keep decorations out of the space used by every cutaway.
+function indoorPlates(buildings: Building[]) {
+  return buildings.flatMap(b => {
+    if (!b.floors?.length) return []
+    const base = buildingPolygon(b)
+    return Array.from(new Set(b.floors.map(f => f.footprint?.length && f.footprint.length >= 3 ? f.footprint : base)))
+  })
+}
+
 // Deterministic street planting with exclusions for paths, buildings, pitches,
 // water and the canopy of existing trees. It never creates walkable edges.
 export function gardens(data: CampusData) {
   const lots = data.buildings.filter(b=>!pointOnly(b)).map(b=>buildingPolygon(exterior(b)))
   const fields = sportsPlans(data.fields)
-  const exclusions = [...lots,...data.waters.map(waterPolygon),
+  const exclusions = [...lots,...indoorPlates(data.buildings),...data.waters.map(waterPolygon),
     ...data.fields.map(f=>fields.get(f.id)?.areas[0].points ?? f.footprint ?? [])]
     .filter(p=>p.length>=3).map(ring=>({ring,...polygonExtent(ring)}))
   const paths = data.roads.flatMap(r=>r.points.slice(1).map((p,i)=>({
@@ -91,7 +101,7 @@ export function aprons(buildings: Building[], dark: boolean) {
 // Decorative streetscape. Sample each side of straight stretches only after
 // splitting at junctions. Reserve the full width of intersecting roads.
 export function streetscape(data: CampusData, dark: boolean) {
-  const lots = [...data.buildings.map(b=>buildingPolygon(exterior(b))),...data.waters.map(waterPolygon),
+  const lots = [...data.buildings.map(b=>buildingPolygon(exterior(b))),...indoorPlates(data.buildings),...data.waters.map(waterPolygon),
     ...data.fields.map(f=>f.footprint ?? [])].filter(p=>p.length>=3).map(ring=>({ring,...polygonExtent(ring)}))
   const streets = (data.roadNetwork?.segments ?? []).flatMap(seg=>seg.centerline.slice(1).map((end,i)=>({
     start:seg.centerline[i], end, width:seg.width,
