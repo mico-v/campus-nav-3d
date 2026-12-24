@@ -11,7 +11,7 @@
   cursor: pointer; font-size: 16px;
 }
 @media (max-width: 959px) {
-  .campus-picker { height: 44px; padding-inline: 8px; box-sizing: border-box; }
+  .campus-picker { height: 44px; min-width: 48px; padding-inline: 8px; box-sizing: border-box; }
 }
 @media (max-width: 600px) {
   .appbar .campus-suffix, .flat-brand > span:last-child { display: none; }

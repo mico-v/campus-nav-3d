@@ -45,6 +45,10 @@ jobs:
           CAMPUS_CHROME_EXECUTABLE: /usr/bin/google-chrome
           CAMPUS_SCREENSHOTS: artifacts/checks
         run: |
+          if ! fc-list :lang=zh | grep -q .; then
+            sudo apt-get update -qq
+            sudo apt-get install -y fonts-noto-cjk
+          fi
           CAMPUS_SCREENSHOTS="$CAMPUS_SCREENSHOTS/shihu" npm run verify:shihu
           CAMPUS_SCREENSHOTS="$CAMPUS_SCREENSHOTS/campuses" npm run verify:campuses
           CAMPUS_SCREENSHOTS="$CAMPUS_SCREENSHOTS/mobile" npm run verify:mobile-map
