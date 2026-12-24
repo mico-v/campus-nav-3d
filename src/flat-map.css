@@ -175,3 +175,5 @@ html[data-theme=dark] .sports-plan path { stroke:#b7d5cf; }
   .flat-app[data-campus=tianping] .flat-controls { grid-auto-flow: column; }
   .flat-app[data-campus=tianping] #flat-canvas { height: calc(100% - 55px); }
 }
+.guide-actions button[aria-pressed=true] { background:var(--accent); color:var(--accent-ink); }
+.flat-pin--via { fill:#c77b12; }

@@ -1,5 +1,6 @@
+import { architecturalRelief } from './architecture'
 import { tianpingLandmark } from '../data/tianping'
-import { aprons, gardens, skyline } from './shihu-landscape'
+import { aprons, gardens, skyline, streetscape } from './shihu-landscape'
 import { buildingCaption } from '../ui/map-labels'
 import { campusStreets } from '../data/shihuGeometry'
 import { isLibraryPlan } from '../data/libraryPlan'
@@ -385,7 +386,7 @@ export class CampusScene {
             item.emissive.set(selected ? pal.selected : '#000000')
             item.emissiveIntensity = selected ? 0.2 : 0
           } else if (role === 'building-roof') {
-            item.color.set(selected ? pal.roofSelected : pal.roof)
+            item.color.set(selected ? pal.roofSelected : child.userData.gable ? (this.theme === 'dark' ? '#4a3533' : '#c4877b') : pal.roof)
           }
         }
       })
@@ -890,18 +891,22 @@ export class CampusScene {
           mesh.userData.detailScale = 1
         }
         if (display) configureDetail(mesh,model,shell !== b)
+        if ((display || this.tianpingMap) && !mesh.userData.detailFile) {
+          const relief = architecturalRelief(model, this.theme === 'dark')
+          if (relief) mesh.add(relief)
+        }
         this.buildingObjects.set(index, mesh)
         mesh.traverse((child) => {
           if (sun && child instanceof THREE.Mesh) {
             child.castShadow = child.userData.role === 'building-body' || child.userData.role === 'building-roof'
-            child.receiveShadow = child.castShadow
+            child.receiveShadow = child.castShadow || child.userData.role === 'building-relief'
           }
           child.userData = { ...child.userData, kind: 'building', index }
           if (child instanceof THREE.Mesh) this.baseClickableObjects.push(child)
         })
         this.campusGroup.add(mesh)
       })
-      if (this.shihuMap) this.campusGroup.add(aprons(this.data.buildings,this.theme === 'dark'))
+      if (this.shihuMap || this.tianpingMap) this.campusGroup.add(aprons(this.data.buildings,this.theme === 'dark'))
       this.buildBuildingRoofLabels()
     }
     if (this.displayOptions.showPois !== false) {
@@ -925,6 +930,7 @@ export class CampusScene {
     }
     if (this.displayOptions.showTrees !== false) {
       const landscaped = this.shihuMap ? { ...this.data, trees: gardens(this.data) } : this.data
+      if ((this.shihuMap || this.tianpingMap) && this.displayOptions.showPaths !== false) this.campusGroup.add(streetscape(this.data,this.theme === 'dark'))
       buildTrees(landscaped,this.theme).forEach(o=>this.campusGroup.add(o))
     }
 
@@ -1377,6 +1383,18 @@ export class CampusScene {
 
     const pos = new THREE.Vector3(target.x - dist * 0.62, target.y + dist * 0.72, target.z + dist * 0.76)
     this.flyTo(pos, target, { animate: options?.animate, durationMs: options?.durationMs ?? 720 })
+  }
+
+  focusWalk(points: [number, number][], index: number, animate: boolean): void {
+    const [x,z] = points[index]
+    const next = points[index+1]
+    const [a,b] = next ?? points[index-1] ?? [x,z-1]
+    const forward = new THREE.Vector3(a-x,0,b-z).normalize().multiplyScalar(next ? 1 : -1)
+    const ahead = Math.min(32, Math.hypot(a-x,b-z)*.36)
+    const target = new THREE.Vector3(x,1.5,z).addScaledVector(forward,next ? ahead : -ahead)
+    const pos = target.clone().addScaledVector(forward,-73)
+    pos.y = 116
+    this.flyTo(pos,target,{ animate, durationMs: 680 })
   }
 
   focusBounds(center: [number, number], size: number, options?: CameraMotionOptions): void {

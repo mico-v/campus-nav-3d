@@ -1,5 +1,8 @@
 import { createServer } from 'vite'
 import { cp, mkdir, writeFile, readFile } from 'node:fs/promises'
+// Coordinates are illustrative. Store 2 decimals and use the same rounding for
+// every step, so independently packaged legs can be joined without gaps.
+const encode = obj => JSON.stringify(obj, (_,v) => typeof v === 'number' ? Math.round(v*100)/100 : v)
 const assets = 'android/app/src/main/assets'
 await mkdir(assets, {recursive:true})
 const vite = await createServer({configFile:false,server:{middlewareMode:true,hmr:false},appType:'custom'})
@@ -26,14 +29,14 @@ try {
         if (steps.length) routes[target.id] = {line:route.geometry, steps}
       }
       if (!/^[a-zA-Z0-9_-]+$/.test(origin.id)) throw Error(origin.id)
-      await writeFile(assets+'/'+key+'/'+origin.id+'.json',JSON.stringify(routes))
+      await writeFile(assets+'/'+key+'/'+origin.id+'.json',encode(routes))
     }
     const roads = data.roadNetwork.segments.filter(s=>s.access.pedestrian && s.kind!=='canal')
       .map(s=>s.centerline)
     const water = data.waters.map(w=>w.footprint??w.polygon??[])
     const fields = data.fields.map(f=>f.footprint??[])
     console.log(key,buildings.length,roads.length,water.length, fields.length)
-    await writeFile(assets+'/'+key+'.json',JSON.stringify({buildings,roads,water,fields}))
+    await writeFile(assets+'/'+key+'.json',encode({buildings,roads,water,fields,trees:data.trees}))
   }
 } finally { await vite.close() }
 for (const file of ['demo.html','structure.html','assets','models','favicon.svg']) {

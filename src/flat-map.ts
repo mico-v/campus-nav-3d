@@ -1,3 +1,4 @@
+import { guidePlayer, turnIcon } from './ui/guide-player'
 import { buildingCaption } from './ui/map-labels'
 import { campusStreets } from './data/shihuGeometry'
 import { tianpingLandmark, tianpingSource } from './data/tianping'
@@ -130,6 +131,7 @@ let selectedDetail = ''
 let targetDetail = ''
 let targetQuery = ''
 let route: RouteSummary | null = null
+let player: ReturnType<typeof guidePlayer> | undefined
 let step = -1
 let steps: GuideStep[] = []
 let legs: ReturnType<typeof indoorDraft> = []
@@ -198,6 +200,7 @@ const zoom = (factor: number): void => {
   setBox([box[0] + (box[2] - nextWidth) / 2, box[1] + (box[3] - nextHeight) / 2, nextWidth, nextHeight])
 }
 const showPanel = (open: boolean): void => {
+  if (!open) player?.pause()
   body.hidden = !open
   collapse.setAttribute('aria-expanded', String(open))
   collapse.textContent = open ? '收起' : '展开'
@@ -301,9 +304,11 @@ function routeMarkers(): void {
     const angle = Math.atan2(z-b,x-a)*180/Math.PI
     return `<path d="M-6 -6 L1 0 L-6 6" transform="translate(${(x+a)/2} ${(z+b)/2}) rotate(${angle})" fill="none" stroke="var(--panel)" stroke-width="2.5" stroke-linecap="round"/>`
   }).join('')
-  overlay.innerHTML = `<polyline class="flat-route-halo" points="${coords(route.geometry)}" /><polyline class="flat-route-line" points="${coords(route.geometry)}" />${progress > 0 ? `<polyline class="walked" points="${coords(route.geometry.slice(0,progress+1))}"/>` : ''}${arrows}${route.stops.filter((item) => item.role !== 'via').map((item) => `<circle class="flat-pin flat-pin--${item.role}" cx="${round(item.position[0])}" cy="${round(item.position[1])}" r="11" />`).join('')}${active ? `<circle class="flat-active-step" cx="${round(active[0])}" cy="${round(active[1])}" r="17" />` : ''}`
+  overlay.innerHTML = `<polyline class="flat-route-halo" points="${coords(route.geometry)}" /><polyline class="flat-route-line" points="${coords(route.geometry)}" />${progress > 0 ? `<polyline class="walked" points="${coords(route.geometry.slice(0,progress+1))}"/>` : ''}${arrows}${route.stops.filter((item) => item.role !== 'via' || item.viaVertex !== undefined).map((item) => `<circle class="flat-pin flat-pin--${item.role}" cx="${round(item.position[0])}" cy="${round(item.position[1])}" r="11" />`).join('')}${active ? `<circle class="flat-active-step" cx="${round(active[0])}" cy="${round(active[1])}" r="17" />` : ''}`
 }
 function editTrip(): void {
+  player?.dispose()
+  player = undefined
   panel.classList.remove('guiding')
   route = null
   routeMarkers()
@@ -312,6 +317,8 @@ function editTrip(): void {
   body.scrollTop = 0
 }
 function renderRoute(focus = true): void {
+  player?.dispose()
+  player = undefined
   route = null
   step = -1
   const a = selection(from.value), b = selection(to.value)
@@ -342,6 +349,7 @@ function renderRoute(focus = true): void {
     <section id="draft" hidden></section>
     <p class="flat-note">${targetDetail ? `<strong>${esc(targetDetail)}</strong>的室内门点未核验，路线仅到建筑附近。` : '路线只到建筑附近，不保证对应实际出入口。旧路网未配准，不显示实测距离或到达时间。'}</p>
     <details class="flat-steps" open><summary>路线预览 · 手动选择步骤</summary><ol>${steps.map((item, i) => `<li><button type="button" data-step="${i}">${esc(item.text)}</button></li>`).join('')}</ol></details>`
+  player = guidePlayer(q<HTMLElement>('.guide-actions'),steps,()=>step,moveStep)
   moveStep(-1)
   if (focus) flyTo(fit(route.geometry, 240))
 }
@@ -349,6 +357,7 @@ function renderRoute(focus = true): void {
 function moveStep(i: number): void {
   if (!route || i < -1 || i >= steps.length) return
   step = i
+  player?.sync()
   const current = steps[step]
   const url = new URL(location.href)
   if (current) url.searchParams.set('step',String(i))
@@ -356,7 +365,7 @@ function moveStep(i: number): void {
   history.replaceState(null,'',url)
   q<HTMLAnchorElement>('#flat-3d').href = encodeHref('3d')
   q('#current-step').innerHTML = current
-    ? `<small>手动预览 · ${i+1} / ${steps.length}</small><strong>${esc(current.text)}</strong>`
+    ? `<small>步行预览 · ${i+1} / ${steps.length}</small><strong>${turnIcon(current)} ${esc(current.text)}</strong>`
     : `<small>共 ${steps.length} 步 · 无需定位</small><strong>点击右侧箭头开始预览</strong>`
   q<HTMLButtonElement>('#prev-guide').disabled = i < 0
   q<HTMLButtonElement>('#next-guide').disabled = i === steps.length-1
@@ -372,6 +381,7 @@ function moveStep(i: number): void {
   routeMarkers()
 }
 function showFloor(index: number): void {
+  player?.pause()
   const host = q<HTMLElement>('#draft')
   host.hidden = !legs[index]
   q<HTMLElement>('.outdoor-card').hidden = !host.hidden

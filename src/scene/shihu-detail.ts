@@ -15,7 +15,7 @@ export function updateDetail(group: THREE.Group, camera: THREE.Camera, frame: ()
   group.userData.lod = lod
   for (const child of group.children) {
     if (closeRoles.has(child.userData.role)) child.visible = lod > 0
-    if (child.name === 'campus-detail') child.visible = lod === 2
+    if (child.userData.role === 'building-relief' || child.name === 'campus-detail') child.visible = lod === 2
     if (child.userData.role === 'building-outline') child.visible = lod > 0
   }
   const name = group.userData.detailFile

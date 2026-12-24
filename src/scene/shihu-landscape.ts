@@ -87,3 +87,77 @@ export function aprons(buildings: Building[], dark: boolean) {
   mesh.receiveShadow = true
   return mesh
 }
+
+// Decorative streetscape. Sample each side of straight stretches only after
+// splitting at junctions. Reserve the full width of intersecting roads.
+export function streetscape(data: CampusData, dark: boolean) {
+  const lots = [...data.buildings.map(b=>buildingPolygon(exterior(b))),...data.waters.map(waterPolygon),
+    ...data.fields.map(f=>f.footprint ?? [])].filter(p=>p.length>=3).map(ring=>({ring,...polygonExtent(ring)}))
+  const streets = (data.roadNetwork?.segments ?? []).flatMap(seg=>seg.centerline.slice(1).map((end,i)=>({
+    start:seg.centerline[i], end, width:seg.width,
+  })))
+  const blocked = (p: WorldPoint) => {
+    const [x,z] = p
+    return lots.some(l=>x>=l.minX && x<=l.maxX && z>=l.minZ && z<=l.maxZ && pointInWorldPolygon(p,l.ring)) ||
+      streets.some(s=>segmentDistance(p,s.start,s.end)<s.width/2+1.2)
+  }
+  const blocks: THREE.Matrix4[] = [], shrubs: THREE.Matrix4[] = [], lamps: THREE.Matrix4[] = []
+  const colors: string[] = []
+  let sequence = 0
+  for (const {start:[x,z],end:[u,v],width} of streets) {
+    const length = Math.hypot(u-x,v-z)
+    if (length < 30) continue
+    const c = (u-x)/length, s = (v-z)/length
+    const rotation = -Math.atan2(s,c)
+    for (const side of [-1,1]) {
+      const distance = side*(width/2+(width>=6?6.5:3.8))
+      const count = Math.floor((length-8)/23)
+      for (let k=0;k<count;k++) {
+        const along = (k+.5)*length/count
+        const a = x+c*along-s*distance, b = z+s*along+c*distance
+        if ([-7,0,7].some(t=>blocked([a+t*c,b+t*s]))) continue
+        const matrix = (t:number,y:number,w:number,h:number,d:number,out=0) =>
+          new THREE.Matrix4().makeRotationY(rotation).scale(new THREE.Vector3(w,h,d))
+            .setPosition(a+t*c-s*out*side,y,b+t*s+c*out*side)
+        function block(t:number,y:number,w:number,h:number,d:number,tint:string,out=0) {
+          blocks.push(matrix(t,y,w,h,d,out))
+          colors.push(tint)
+        }
+        if (++sequence%5===0) {
+          // A pair of slatted benches on a paved landing.
+          block(0,.12,12,.18,4.8,'#d8cbb0')
+          for (const t of [-3,3]) {
+            for (const j of [-1,1]) block(t+j*1.42,.55,.38,.85,1.45,'#394454')
+            block(t,1,4.3,.28,1.6,'#b2693e')
+            block(t,1.65,4.3,1,.2,'#a45b32',.8)
+          }
+        } else {
+          block(0,.32,13,.62,2.8,'#d9d0b3')
+          block(0,.68,12.5,.29,2.4,'#485742')
+          for(let j=0;j<6;j++) shrubs.push(matrix(j*2-5,1.19,1.39,.88+(j%3)*.22,1.24))
+        }
+        if (sequence%3===0) {
+          block(7,3.9,.27,7.8,.27,'#3c4a50')
+          block(7,7.74,.34,.28,2.35,'#344453',-1)
+          lamps.push(matrix(7,7.55,.79,.32,1.75,-1.65))
+        }
+      }
+    }
+  }
+  const group = new THREE.Group()
+  function batch(geometry: THREE.BufferGeometry, material: THREE.Material, matrices: THREE.Matrix4[], shades: string[]) {
+    const mesh = new THREE.InstancedMesh(geometry,material,matrices.length)
+    const color = new THREE.Color()
+    matrices.forEach((m,i)=>{
+      mesh.setMatrixAt(i,m)
+      if (shades.length) mesh.setColorAt(i,color.set(shades[i%shades.length]))
+    })
+    mesh.receiveShadow = true
+    group.add(mesh)
+  }
+  const surface = () => new THREE.MeshStandardMaterial({color:dark?'#8095ae':'#ffffff',roughness:1})
+  batch(new THREE.BoxGeometry(),surface(),blocks,colors)
+  batch(new THREE.IcosahedronGeometry(1,0),surface(),shrubs,['#497646','#70984b','#84a840','#638d4e','#44714a'])
+  batch(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({color:dark?'#ffd475':'#fff2c9'}),lamps,[])
+  return group
+}

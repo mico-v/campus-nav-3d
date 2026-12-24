@@ -1,3 +1,4 @@
+import { guidePlayer, turnIcon } from './ui/guide-player'
 import { tianpingHighlights, tianpingSource } from './data/tianping'
 import { isLibraryPlan, libraryNote } from './data/libraryPlan'
 import './style.css'
@@ -337,7 +338,10 @@ const routeState: NavigationRouteState = {
 }
 
 // M5-B 兼容入口 planRouteBetweenBuildings 仍由 route.ts 导出；M5-C 用带错误码的 planRoute 做渲染判定。
+let player: ReturnType<typeof guidePlayer> | undefined
 function applyRoute(animateCamera = false): void {
+  player?.dispose()
+  player = undefined
   if (routeState.origin === null || routeState.destination === null) {
     routeState.summary = null
     routeState.error = null
@@ -371,7 +375,6 @@ function applyRoute(animateCamera = false): void {
   routeState.error = result.error
   routeOverlay.setRoute(result.route)
   navUi.update(data, routeState)
-  if (result.route && routeState.mode === 'pedestrian') mountWalkingSteps(result.route)
   const bounds = routeOverlay.bounds()
   if (bounds) {
     if (indoorLevel !== null) {
@@ -382,6 +385,7 @@ function applyRoute(animateCamera = false): void {
     }
     campus.focusBounds(bounds.center, bounds.size, { animate: animateCamera })
   }
+  if (result.route && routeState.mode === 'pedestrian') mountWalkingSteps(result.route)
   requestRender()
 }
 
@@ -437,29 +441,46 @@ function mountWalkingSteps(route: NonNullable<NavigationRouteState['summary']>):
   if (!steps.length) return
   const controls = document.createElement('div')
   controls.className = 'walk-controls'
-  controls.innerHTML = '<button aria-label="上一步">←</button><button title="返回全览"></button><button aria-label="下一步">→</button>'
+  controls.innerHTML = '<button aria-label="上一步">←</button><button title="返回全览" aria-live="polite"></button><button aria-label="下一步">→</button>'
   const [prev,center,next] = controls.querySelectorAll('button')
+  const tools = document.createElement('div')
+  tools.className = 'walk-tools'
   const saved = Number(new URL(location.href).searchParams.get('step') ?? -1)
   let index = Number.isInteger(saved) && steps[saved] ? saved : -1
-  function update(focus: boolean): void {
+  const playback = guidePlayer(tools,steps,()=>index,n=>update(n,true))
+  player = playback
+  const exit = document.createElement('button')
+  exit.textContent = '退出路线'
+  exit.onclick = () => document.querySelector<HTMLButtonElement>('#nav-clear')?.click()
+  tools.append(exit)
+  const progress = document.createElement('progress')
+  progress.max = steps.length
+  progress.setAttribute('aria-label','步行预览进度')
+  function update(n:number, animate:boolean): void {
+    if (n < -1 || n >= steps.length) return
+    index = n
+    const step = steps[index]
     prev.disabled = index < 0
     next.disabled = index === steps.length-1
-    center.textContent = index === -1 ? '手动预览 · 共 '+steps.length+' 步' : (index+1)+' / '+steps.length+' · '+steps[index].text
+    progress.value = index+1
+    center.innerHTML = !step ? '步行预览 · 共 '+steps.length+' 步' : turnIcon(step)+(index+1)+' / '+steps.length+' · '+escapeHtml(step.text)
     const url = new URL(location.href)
-    if (index === -1) url.searchParams.delete('step')
+    if (!step) url.searchParams.delete('step')
     else url.searchParams.set('step',String(index))
     history.replaceState(null,'',url)
-    if (!focus) return
     const bounds = routeOverlay.bounds()
-    if (index !== -1) campus.focusBounds(steps[index].at,160,{ animate:true })
-    else if (bounds) campus.focusBounds(bounds.center,bounds.size,{ animate:true })
+    const vertex = step ? route.geometry.indexOf(step.at) : -1
+    routeOverlay.highlight(route,vertex)
+    if (vertex >= 0) campus.focusWalk(route.geometry,vertex,animate)
+    else if (bounds && animate) campus.focusBounds(bounds.center,bounds.size,{ animate:true })
+    playback.sync()
     requestRender()
   }
-  prev.onclick = () => { index--; update(true) }
-  next.onclick = () => { index++; update(true) }
-  center.onclick = () => { index = -1; update(true) }
-  update(false)
-  navSummaryEl.append(controls)
+  prev.onclick = () => update(index-1,true)
+  next.onclick = () => update(index+1,true)
+  center.onclick = () => update(-1,true)
+  navSummaryEl.append(controls,progress,tools)
+  update(index,false)
 }
 if (import.meta.env.DEV) {
   ;(window as Window & { __m5bRouteOverlay?: () => number }).__m5bRouteOverlay = () => campus.scene.getObjectByName('m5b-route-overlay')?.children.length ?? -1
@@ -838,6 +859,7 @@ const selectionKey = (selected: PickedEntity | null): string =>
 let dismissedDetail: string | null = null
 
 function select(entity: PickedEntity, focus = true): void {
+  player?.pause()
   if (entity.kind === 'building' && !data.buildings[entity.index]) return
   const poiIndex = entity.kind === 'poi' ? data.pois.findIndex((poi) => poi.id === entity.id) : -1
   if (entity.kind === 'poi' && poiIndex < 0) return

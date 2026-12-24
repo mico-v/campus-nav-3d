@@ -10,7 +10,7 @@ import androidx.webkit.WebViewAssetLoader
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun OfflineScene(campus: String, building: String, from: String, to: String) {
+fun OfflineScene(campus: String, building: String, from: String, to: String, extra: String) {
     AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context)).build()
@@ -31,7 +31,7 @@ fun OfflineScene(campus: String, building: String, from: String, to: String) {
             }
             val query = when {
                 building.isNotEmpty() -> "&building=$building"
-                from.isNotEmpty() && to.isNotEmpty() -> "&from=$from&to=$to"
+                from.isNotEmpty() && to.isNotEmpty() -> "&from=$from&to=$to$extra"
                 else -> ""
             }
             loadUrl("https://appassets.androidplatform.net/assets/map/demo.html?shell=1&campus=$campus&view=3d$query")

@@ -3,6 +3,7 @@
 目前优先把苏州科技大学石湖校区做成可从校门走到教室门口的地图；保留多校区复用能力。项目基于 **Vite + TypeScript + Three.js** 构建，配套 `campus-pack/2` 空间数据规范、校验/导入/打包 CLI、零外部依赖的 Node 自托管读写服务以及 [Android 离线客户端](android/README.md)。
 
 - 线上站点：`https://map.mioc.cc/`（GitHub Pages 镜像：`https://mico-v.github.io/campus-nav-3d/`）
+- [两校区建模、路网和语音预览](docs/campus-preview.md)
 - [校园建模操作手册](docs/campus-modeling.md) · [天平校区采集清单与接入步骤](docs/tianping-handoff.md) · [切换到天平校区](https://map.mioc.cc/demo.html?campus=tianping&view=3d)（室外初版） · [西门到 16 舍步行示意](https://map.mioc.cc/demo.html?campus=tianping&view=2d&from=tp-west-gate&to=tp-dorm-16)
 - 当前开发顺序和 Codex 接手：[石湖校区开发路线](docs/development-roadmap.md)
 - 架构与分层规范：[docs/architecture.md](docs/architecture.md)

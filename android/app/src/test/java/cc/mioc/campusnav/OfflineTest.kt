@@ -6,6 +6,20 @@ import org.junit.Test
 
 class OfflineTest {
     private fun asset(path: String) = File("src/main/assets/$path.json").readText()
+    @Test fun joinAtC4() {
+        val campus = parseCampus(asset("shihu"))
+        val c4 = campus.places.first { it.id == "place-03" }
+        val gate = asset("shihu/place-02")
+        for (b in campus.places.filter { it.id != "place-02" }) assertNotNull(b.name, parseWalk(gate,b.id))
+        val first = parseWalk(gate,c4.id)!!
+        val next = parseWalk(asset("shihu/place-03"),"place-05")!!
+        val walk = viaWalk(first,next,c4)!!
+        assertEquals(first.line.size + next.line.size - 1, walk.line.size)
+        assertTrue(walk.steps.any { it.text.contains("途经C4") })
+        walk.steps.forEach { assertEquals(it.at, walk.line[it.vertex]) }
+        assertNull(viaWalk(next,next,c4))
+    }
+
     @Test fun bothCampuses() {
         val shihu = parseCampus(asset("shihu"))
         assertTrue(shihu.places.any { it.match("c4302") != null })

@@ -63,6 +63,11 @@ fun CampusMap(campus: Campus, place: Place?, walk: Walk?, step: Step?, overview:
         }
         campus.water.forEach { drawPath(path(it), colors.primary.copy(alpha = .36f)) }
         campus.fields.forEach { drawPath(path(it), colors.tertiary.copy(alpha = .48f)) }
+        campus.trees.forEach {
+            val pos = project(it)
+            if (pos.x in 0f..size.width && pos.y in 0f..size.height)
+                drawCircle(colors.tertiary.copy(alpha = .22f), (scale*3f).coerceIn(1f,18.dp.toPx()), pos)
+        }
         campus.roads.forEach { drawPath(path(it), colors.surface, style = Stroke(maxOf(2.dp.toPx(), scale * 5), cap = StrokeCap.Round)) }
         for (b in campus.places) {
             val fill = when {
@@ -78,6 +83,9 @@ fun CampusMap(campus: Campus, place: Place?, walk: Walk?, step: Step?, overview:
             val route = path(it.line)
             drawPath(route, colors.surface, style = Stroke(8.dp.toPx(), cap = StrokeCap.Round))
             drawPath(route, colors.primary, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
+            if (step != null && step.vertex > 0) {
+                drawPath(path(it.line.take(step.vertex+1)), colors.outline, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
+            }
             drawCircle(colors.primary, 7.dp.toPx(), project(it.line.first()))
             drawCircle(colors.error, 7.dp.toPx(), project(it.line.last()))
         }

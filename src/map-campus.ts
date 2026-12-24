@@ -3,6 +3,7 @@ import type { CampusPack } from '../packages/campus-schema/src/index'
 import { createDataSource, toCampusData } from './data/adapter'
 import { loadLiveCampusOrFallback } from './data/liveCampus'
 import { normalizeCampusData } from './data/roadNormalization'
+import { shihuWalks } from './data/shihu-walks'
 import { campuses, type CampusKey } from './core/campuses'
 
 // The editor API and Shihu enrichment rules are still single-campus.
@@ -27,5 +28,7 @@ export async function loadMapCampus(key: CampusKey) {
     return prepareTianpingPack({ ...content.default, ...meta.default })
   }
   const pack = await createDataSource({ kind: 'static' }).load()
-  return { pack, data: await loadLiveCampusOrFallback(toCampusData(pack)) }
+  const fallback = toCampusData(pack)
+  const loaded = await loadLiveCampusOrFallback(fallback)
+  return { pack, data: loaded === fallback ? shihuWalks(loaded) : loaded }
 }

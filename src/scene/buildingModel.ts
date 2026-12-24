@@ -1,3 +1,4 @@
+import { roofAxes } from './architecture'
 import { pointInWorldPolygon } from './displayRules'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -345,25 +346,20 @@ function addRoof(group: THREE.Group, building: Building, height: number, selecte
     roughness: 0.82,
   })
 
-  const rectangular = points.length === 4 && points.every(([x,z],i) => {
-    const [u,v] = points[(i+1)%4]
-    return Math.abs(u-x)<.01 || Math.abs(v-z)<.01
-  })
-  if (rectangular && (building.category === 'dorm' || building.category === 'canteen')) {
-    const longX = width >= depth
-    const roofWidth = (longX ? width : depth) + 2.2
-    const roofDepth = (longX ? depth : width) + 2.2
+  const axes = roofAxes(points)
+  if (axes && (building.category === 'dorm' || building.category === 'canteen')) {
+    roofMaterial.dispose()
     const roof = new THREE.Mesh(
-      gableRoofGeometry(roofWidth, roofDepth, Math.min(6.4, Math.max(2.4, Math.min(roofWidth, roofDepth) * 0.15))),
+      gableRoofGeometry(axes.width, axes.depth, axes.rise),
       new THREE.MeshStandardMaterial({
         color: selected ? palette.roofSelected : (theme === 'dark' ? GABLE_ROOF_COLOR_DARK : GABLE_ROOF_COLOR_LIGHT),
         roughness: 0.88,
         side: THREE.DoubleSide,
       }),
     )
-    roof.rotation.y = longX ? 0 : Math.PI / 2
+    roof.rotation.y = axes.angle
     roof.position.set(centerX, height + 0.08, centerZ)
-    roof.userData = { role: 'building-roof' }
+    roof.userData = { role: 'building-roof', gable: true }
     group.add(roof)
     return
   }

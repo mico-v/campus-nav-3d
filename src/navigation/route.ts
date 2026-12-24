@@ -33,6 +33,8 @@ export interface RouteError {
 }
 
 export interface RouteStop {
+  /** Only explicitly selected via stops get an index, never A* junctions. */
+  viaVertex?: number
   nodeId: string
   name: string
   position: [number, number]
@@ -138,6 +140,13 @@ export function planRoute(
       /^C[456]教学楼$/.test(building.name) && Math.abs(building.position[0] - 165) < 25
     const gate = shihu && building.id === 'place-02' && building.name === '二号门'
     const fallback = network.nodes.find(n => n.id === id)!.position
+    // The same building must use the same access point on both legs of
+    // a multi-stop walk. Project to the street, not a distant crossroads.
+    const publicWalk = mode === 'pedestrian' && network.segments.some(s =>
+      s.sourceIds?.some(source => source.startsWith('draft-') || source.startsWith('tp-')))
+    if (publicWalk && !west && !gate) {
+      return nearestProjection(network, { position:building.position, maxSnapDistance:180 }, mode)?.point ?? fallback
+    }
     if (!west && !gate && originId !== destinationId) return fallback
     const position: [number, number] = west ? [47, building.position[1]] : building.position
     const roads = originId === destinationId && !west && !gate
@@ -264,7 +273,7 @@ export function planRouteWithVia(data: CampusData, params: ViaRouteParams): Rout
   const segmentIds: string[] = []
   let distanceMeters = 0
   let durationSeconds = 0
-  for (const segment of segments) {
+  for (const [leg, segment] of segments.entries()) {
     distanceMeters += segment.distanceMeters
     durationSeconds += segment.durationSeconds
     for (const point of segment.geometry) {
@@ -272,6 +281,7 @@ export function planRouteWithVia(data: CampusData, params: ViaRouteParams): Rout
         geometry.push([...point] as [number, number])
       }
     }
+    if (leg < viaIndexes.length) stops[leg + 1].viaVertex = geometry.length - 1
     for (const nodeId of segment.rawNodePath) {
       if (rawNodePath.length && rawNodePath[rawNodePath.length - 1] === nodeId) continue
       rawNodePath.push(nodeId)

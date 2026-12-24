@@ -170,13 +170,14 @@ function splitRoad(road: Road, cuts: Array<{ segment: number; t: number; point: 
     for (let index = 0; index < ring.length; index += 1) {
       const start = ring[index]
       const end = ring[(index + 1) % ring.length]
-      const piece: [number, number][] = [start]
+      // Interior intersections must be graph nodes, not just bends in a ring.
+      let previous = start
       for (const cut of (bySegment.get(index) ?? []).sort((a, b) => a.t - b.t)) {
-        if (cut.t > 1e-7 && cut.t < 1 - 1e-7) piece.push(cut.point)
+        if (samePoint(previous, cut.point, tolerance) || samePoint(end, cut.point, tolerance)) continue
+        addPiece([previous, cut.point], road, nodes, segments, tolerance, pieceIndex++)
+        previous = cut.point
       }
-      piece.push(end)
-      addPiece(piece, road, nodes, segments, tolerance, pieceIndex)
-      pieceIndex += 1
+      addPiece([previous, end], road, nodes, segments, tolerance, pieceIndex++)
     }
     return
   }

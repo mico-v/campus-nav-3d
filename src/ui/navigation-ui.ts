@@ -1,3 +1,6 @@
+import { Line2 } from 'three/examples/jsm/lines/Line2.js'
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 /**
  * M5-B 导航 UI：起终点选择 + 摘要卡 + 地图高亮线。
  * 与建筑详情面板（M5-A）互不干涉：这里是独立浮层，不改 scene / editor。
@@ -39,6 +42,7 @@ export interface NavigationUi {
 
 /** 在地图场景上叠一层独立的路线高亮（地面折线 + 起终点圈），不动 CampusScene。 */
 export interface RouteOverlay {
+  highlight: (route: RouteSummary, index: number) => void
   setRoute: (route: RouteSummary | null) => void
   /** 路线包围盒，供相机聚焦；{@link null} 表示没有路线。 */
   bounds: () => { center: [number, number]; size: number } | null
@@ -62,54 +66,60 @@ export function createRouteOverlay(scene: THREE.Scene): RouteOverlay {
     }
   }
   let bounds: { center: [number, number]; size: number } | null = null
+  // Line2 keeps the casing and route legible in CSS pixels at any zoom.
+  const draw = (route: RouteSummary, at: number) => {
+    clear()
+    const line = (points: RouteSummary['geometry'], color: string, width: number, order: number) => {
+      if (points.length < 2) return
+      const geometry = new LineGeometry().setPositions(points.flatMap(([x,z]) => [x,1.4,z]))
+      const mesh = new Line2(geometry, new LineMaterial({
+        color, linewidth: width, depthTest: false, depthWrite: false, transparent:true,
+      }))
+      mesh.renderOrder = order
+      group.add(mesh)
+    }
+    line(route.geometry, '#ffffff', 9, 20)
+    if (at > 0) line(route.geometry.slice(0,at+1), '#728e9d', 5, 21)
+    line(route.geometry.slice(Math.max(0,at)), '#1767df', 5, 22)
+    function marker([x,z]: [number,number], color: string, radius: number, order: number) {
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(radius,32),
+        new THREE.MeshBasicMaterial({color, depthTest:false, depthWrite:false, transparent:true}))
+      dot.position.set(x,1.5,z)
+      dot.rotation.x = -Math.PI/2
+      dot.renderOrder = order
+      group.add(dot)
+    }
+    for (const stop of route.stops) {
+      if (stop.role === 'via' && stop.viaVertex === undefined) continue
+      marker(stop.position,'#ffffff',8,23)
+      marker(stop.position,stop.role === 'origin' ? '#0f906b' : stop.role === 'via' ? '#c77b12' : '#d14146',6,24)
+    }
+    const current = route.geometry[at]
+    if (!current) return
+    marker(current,'#ffffff',6,25)
+    marker(current,'#0957cd',4.8,26)
+    const next = route.geometry[at+1]
+    if (!next) return
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(2.5,6,3),
+      new THREE.MeshBasicMaterial({color:'#ffffff', depthTest:false, depthWrite:false, transparent:true}))
+    arrow.position.set(current[0],1.7,current[1])
+    const heading = new THREE.Vector3(next[0]-current[0],0,next[1]-current[1]).normalize()
+    arrow.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),heading)
+    arrow.renderOrder = 27
+    group.add(arrow)
+  }
   return {
+    highlight: draw,
     bounds: () => bounds,
     setRoute(route) {
       bounds = null
-      clear()
-      if (!route || route.geometry.length < 2) return
+      if (!route || route.geometry.length < 2) return clear()
       const xs = route.geometry.map(([x]) => x)
       const zs = route.geometry.map(([, z]) => z)
       const minX = Math.min(...xs), maxX = Math.max(...xs)
       const minZ = Math.min(...zs), maxZ = Math.max(...zs)
       bounds = { center: [(minX + maxX) / 2, (minZ + maxZ) / 2], size: Math.max(maxX - minX, maxZ - minZ, 24) }
-      const points = route.geometry.map(([x, z]) => new THREE.Vector3(x, 14, z))
-      const geometry = new THREE.BufferGeometry().setFromPoints(points)
-      // WebGL 的 linewidth 在多数驱动上恒为 1：叠一条暗色底线 + 亮色主线，
-      // 抬高到 14 避免被建筑屋面盖住，俯视和斜视都能一眼看到路线。
-      const outline = new THREE.Line(geometry.clone(), new THREE.LineBasicMaterial({ color: '#7f1d1d', linewidth: 7, depthTest: false }))
-      const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: '#f43f5e', linewidth: 5, depthTest: false }))
-      outline.renderOrder = 3
-      line.renderOrder = 4
-      group.add(outline, line)
-      // Fixed-width WebGL lines are too thin on high-DPI phones. Use a
-      // separate ribbon per road segment to avoid smoothing across corners.
-      const ribbon: number[] = []
-      for (let i = 1; i < points.length; i++) {
-        const a = points[i-1], b = points[i]
-        const normal = new THREE.Vector3(b.z-a.z,0,a.x-b.x).normalize().multiplyScalar(2)
-        const left = a.clone().add(normal), right = a.clone().sub(normal)
-        const farLeft = b.clone().add(normal), farRight = b.clone().sub(normal)
-        for (const p of [left,right,farRight,farRight,farLeft,left]) ribbon.push(p.x,p.y,p.z)
-      }
-      const strip = new THREE.BufferGeometry()
-      strip.setAttribute('position',new THREE.Float32BufferAttribute(ribbon,3))
-      const road = new THREE.Mesh(strip,new THREE.MeshBasicMaterial({
-        color: '#2866df', side: THREE.DoubleSide, depthTest: false, depthWrite: false,
-      }))
-      road.renderOrder = 4.5
-      group.add(road)
-      for (const stop of route.stops) {
-        const color = stop.role === 'origin' ? '#22c55e' : stop.role === 'destination' ? '#ef4444' : '#f43f5e'
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(5, 8, 32),
-          new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, depthTest: false }),
-        )
-        ring.rotation.x = -Math.PI / 2
-        ring.position.set(stop.position[0], 14.2, stop.position[1])
-        ring.renderOrder = 5
-        group.add(ring)
-      }
+      draw(route,-1)
     },
     dispose() {
       clear()
@@ -303,11 +313,13 @@ export function mountNavigationUi(host: HTMLElement, handlers: NavigationUiHandl
     if (action === 'remove') {
       row.remove()
       if (cachedData && cachedState) renderOptions(cachedData, cachedState)
+      if (originSelect.value && destinationSelect.value) requestRoute()
     } else if (action === 'up' || action === 'down') {
       const sibling = action === 'up' ? row.previousElementSibling : row.nextElementSibling
       if (!sibling) return
       if (action === 'up') viaList.insertBefore(row, sibling)
       else viaList.insertBefore(sibling, row)
+      if (originSelect.value && destinationSelect.value) requestRoute()
     }
   })
 
