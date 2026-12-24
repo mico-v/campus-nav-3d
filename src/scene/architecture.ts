@@ -77,7 +77,7 @@ export function architecturalRelief(b: Building, dark: boolean) {
     bay(len/2,.42,h-.5,len+.54,.95,.44,iron)
     if (len < 20) continue
     // Stacked, recessed loggias on the long walls. Keep the ground floor open.
-    if (dorm && (!pitched || len > pitched.depth-2.3)) {
+    if (dorm && (!pitched || len > (pitched.width+pitched.depth)/2-2.2)) {
       const n = Math.max(2,Math.floor((len-3)/6.8))
       const span = len/n
       for (let k=0;k<=n;k++) {

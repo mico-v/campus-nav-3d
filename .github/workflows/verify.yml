@@ -37,4 +37,21 @@ jobs:
         run: npm test -- --reporter=dot
 
       - name: 数据包校验
-        run: npm run validate:pack
+        run: npm run validate:pack && npm run validate:tianping
+
+      - name: 双校区浏览器验收
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CAMPUS_CHROME_EXECUTABLE: /usr/bin/google-chrome
+          CAMPUS_SCREENSHOTS: artifacts/checks
+        run: |
+          CAMPUS_SCREENSHOTS="$CAMPUS_SCREENSHOTS/shihu" npm run verify:shihu
+          CAMPUS_SCREENSHOTS="$CAMPUS_SCREENSHOTS/campuses" npm run verify:campuses
+          CAMPUS_SCREENSHOTS="$CAMPUS_SCREENSHOTS/mobile" npm run verify:mobile-map
+      - name: 保存地图截图
+        if: always() && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: map-checks
+          path: artifacts/checks/
+          retention-days: 7

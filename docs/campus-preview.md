@@ -35,4 +35,6 @@ node android/tools/maps.mjs
 gradle -p android :app:testReleaseUnitTest :app:assembleRelease
 ```
 
+GitHub Actions 中手动运行 Verify 会在全量测试后执行三组浏览器验收，截图保存在 map-checks 中，保留七天。在使用软件渲染的浏览器中，地图会关闭阴影并限制三维画布像素数。文字和控件保持原分辨率。
+
 提交 APK 内的二维数据时同时提交生成器。三维地图在构建时自动复制。Android 签名及预发布见 [Android 说明](../android/README.md)。

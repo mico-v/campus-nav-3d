@@ -186,6 +186,7 @@ export class CampusScene {
   private displayOptions: SceneDisplayOptions = {}
   private campusSize = 1
   private readonly metrics = new RenderMetricsMonitor()
+  private readonly softwareGL: boolean
 
   constructor(host: HTMLDivElement, labelLayer: HTMLDivElement) {
     this.host = host
@@ -199,6 +200,10 @@ export class CampusScene {
     }
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, logarithmicDepthBuffer: true })
+    const gl = this.renderer.getContext?.()
+    const info = gl?.getExtension('WEBGL_debug_renderer_info')
+    this.softwareGL = !!info && /swiftshader|llvmpipe|softpipe|software rasterizer|basic render driver/i.test(
+      gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     this.renderer.shadowMap.enabled = false
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -811,8 +816,10 @@ export class CampusScene {
     const ground = buildGround(bounds,this.theme)
     this.scene.fog = null
     const sun = (this.shihuMap || this.tianpingMap) && this.theme === 'light'
-    this.renderer.shadowMap.enabled = sun
-    this.keyLight.castShadow = sun
+    // CPU rasterizers can stall touch input for seconds on the shadow pass.
+    // Keep the daylight palette, geometry, labels and selection unchanged.
+    this.renderer.shadowMap.enabled = sun && !this.softwareGL
+    this.keyLight.castShadow = this.renderer.shadowMap.enabled
     this.keyLight.intensity = sun ? 2.1 : SCENE_PALETTE[this.theme].keyIntensity
     this.hemiLight.intensity = sun ? 1.34 : SCENE_PALETTE[this.theme].hemiIntensity
     if (this.shihuMap || this.tianpingMap) {
@@ -822,7 +829,7 @@ export class CampusScene {
       }
       ground.receiveShadow = sun
       this.scene.fog = new THREE.Fog(SCENE_PALETTE[this.theme].background,600,1600)
-      if (sun) {
+      if (this.keyLight.castShadow) {
         this.renderer.shadowMap.type = THREE.PCFShadowMap
         this.renderer.shadowMap.autoUpdate = false
         this.renderer.shadowMap.needsUpdate = true
@@ -1423,7 +1430,13 @@ export class CampusScene {
     }
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight)
     // 地图页的画布由 CSS 填充网格，保留 dvh 换算产生的小数像素。
-    this.renderer.setSize(w, h, this.displayOptions.showEditorAids !== false)
+    if (this.softwareGL && this.displayOptions.showEditorAids === false) {
+      // Map labels are DOM overlays and stay at full resolution.
+      const ratio = Math.min(window.devicePixelRatio || 1, 1, Math.sqrt(450000 / (w * h)))
+      this.renderer.setDrawingBufferSize(w, h, ratio)
+    } else {
+      this.renderer.setSize(w, h, this.displayOptions.showEditorAids !== false)
+    }
     this.camera.aspect = w / h
     // 竖屏让短边保留 45° 视野。面板改变画布高度时，建筑与房间的屏幕宽度保持稳定。
     if (this.displayOptions.showEditorAids === false) {
