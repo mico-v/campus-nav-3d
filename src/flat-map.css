@@ -136,7 +136,7 @@ html[data-theme=dark] .sports-plan path { stroke:#b7d5cf; }
 .flat-panel.guiding .flat-sheet-body > :is(label,.flat-search,.quick-places,#flat-place,.flat-plan) { display:none; }
 .flat-panel.guiding #flat-summary { padding-top:2px; margin-top:2px; border:none; }
 .flat-trip > div { margin-right:auto; }
-.flat-trip h2 { font-size:15px; }
+.flat-trip h2 { font-size:15px; text-wrap:balance; }
 .step-controls { display:grid; grid-template-columns:44px 1fr 44px; align-items:center; margin-top:9px; gap:8px; }
 .step-controls button { border:none; border-radius:14px; min-height:44px; color:var(--accent-ink); background:var(--accent); font-size:21px; }
 .step-controls button:disabled { opacity:.45; }

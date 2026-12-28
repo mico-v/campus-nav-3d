@@ -9,7 +9,9 @@ export function buildingCaption(name: string, span: number, floors: number, sele
     .replace(/^西区田径场看台$/, '西看台')
     .replace(/^学生宿舍(\d+)号楼$/, '$1舍')
     .replace(/^综合服务中心＆超市$/, '超市')
-  const caption = span < (name.startsWith('学生宿舍') ? 145 : 84) && !selected ? short : name
+  const fullWidth = /^西区(\d+组团宿管大厅|田径场看台)$/.test(name) ? 235
+    : /^(学生宿舍|西区宿舍)/.test(name) ? 145 : 84
+  const caption = span < fullWidth && !selected ? short : name
   const text = floors && span > 170 ? caption + ' · ' + floors + '层' : caption
   const units = Array.from(text).reduce((sum,c) => sum + (c.charCodeAt(0) < 128 ? .62 : 1), 0)
   const width = Math.ceil(font*(units+1.55)+3)

@@ -142,6 +142,8 @@ let step = -1
 let steps: GuideStep[] = []
 let legs: ReturnType<typeof indoorDraft> = []
 const stage = q<HTMLElement>('.flat-stage')
+const controls = q<HTMLElement>('.flat-controls')
+const disclaimer = q<HTMLElement>('.flat-caption')
 const panel = q<HTMLElement>('.flat-panel')
 const head = q<HTMLElement>('.flat-sheet-head')
 const overview = (): void => {
@@ -157,6 +159,17 @@ const setBox = (next: Box): void => {
   svg.style.setProperty('--flat-label-size', `${round(scale * 13)}px`)
   svg.style.setProperty('--flat-label-halo', `${round(scale * 2.5)}px`)
   svg.style.setProperty('--flat-pin-size', `${round(scale * 6)}px`)
+  // Account for the letterboxing of an SVG with xMidYMid meet. Keep the
+  // western groups' close-set outlines legible around map controls and pins.
+  const width = svg.clientWidth, height = svg.clientHeight
+  const left = (width - box[2] / scale) / 2 - box[0] / scale
+  const top = (height - box[3] / scale) / 2 - box[1] / scale
+  const obstacles = [controls, disclaimer].map(el => ({
+    x:el.offsetLeft, y:el.offsetTop, w:el.offsetWidth, h:el.offsetHeight,
+  }))
+  const stops = new Set(route?.stops.map(s => s.name))
+  const pins = route?.stops.map(s => s.position) ?? []
+  if (route && steps[step]) pins.push(steps[step].at)
   const occupied: Array<[number,number,number]> = []
   const labels = Array.from(svg.querySelectorAll<SVGTextElement>('.flat-labels text'))
   // At desktop scale each dorm has room for its number. Give these labels
@@ -165,11 +178,12 @@ const setBox = (next: Box): void => {
   const rank = (el: SVGTextElement) => {
     const index = Number(el.dataset.index)
     const b = data.buildings[index]
+    if (b.west && stops.has(b.name)) return -1
     return index === selectedIndex ? 0 : numberDorm(b) ? 1 : tianpingLandmark(b.id) ? 2 : 3
   }
   for (const label of labels.sort((a, b) => rank(a) - rank(b))) {
-    const x = Number(label.getAttribute('x')) / scale
-    const z = Number(label.getAttribute('y')) / scale
+    let x = left + Number(label.getAttribute('x')) / scale
+    let z = top + Number(label.getAttribute('y')) / scale
     const index = Number(label.dataset.index)
     const b = data.buildings[index]
     const landmark = numberDorm(b) || tianpingLandmark(b.id) || b.category === 'gate'
@@ -179,6 +193,24 @@ const setBox = (next: Box): void => {
     label.style.fontSize = round(cap.font * scale) + 'px'
     label.textContent = cap.text
     const w = (cap.width - (shihu ? 0 : cap.font * 1.2)) / 2
+    if (b.west) {
+      // Shift the gallery caption towards its dorms, away from the bank road.
+      const gap = (b.west.approach[0] - b.position[0]) / scale
+      const dx = b.west.kind === 'arcade' ? -Math.sign(gap) * Math.max(0, w + 10 - Math.abs(gap)) : 0
+      label.setAttribute('dx', String(round(dx * scale)))
+      x += dx
+      const badge = obstacles[1]
+      const lift = z - badge.y + 7
+      const dy = stops.has(b.name) && x - w < badge.x + badge.w && lift > 0 && lift < 26 ? -lift : 0
+      label.setAttribute('dy', String(round(dy * scale)))
+      z += dy
+      const outside = x - w < 2 || x + w > width - 2 || z < cap.font + 2 || z > height - 6
+      const covered = obstacles.some(r => x + w > r.x - 3 && x - w < r.x + r.w + 3
+        && z + 5 > r.y && z - cap.font < r.y + r.h)
+      const pinned = pins.some(([a,b]) => Math.abs(x - left - a / scale) < w + 9
+        && Math.abs(z - top - b / scale) < 21)
+      if (outside || covered || pinned) { label.style.visibility = 'hidden'; continue }
+    }
     const collision = occupied.some(([a, b, r]) => Math.abs(x - a) < w + r + 6 && Math.abs(z - b) < 20)
     label.style.visibility = collision ? 'hidden' : 'visible'
     if (!collision) occupied.push([x, z, w])

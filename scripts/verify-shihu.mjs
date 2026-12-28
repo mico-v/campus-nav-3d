@@ -60,6 +60,25 @@ try {
   await phone.locator('[data-room="c6-302"]').click()
   await phone.locator('[data-end=to]').click()
   await phone.locator('#indoor').waitFor({timeout:4000})
+  await phone.goto(`${base}/demo.html?view=2d&campus=shihu&from=west-hall-3&to=west-hall-5`)
+  // The path is vertical. Its SVG bounds have zero width even with a painted stroke.
+  await phone.locator('.flat-route-line').waitFor({ state: 'attached' })
+  const west = await phone.evaluate(() => {
+    const rect = el => el.getBoundingClientRect()
+    const stage = rect(document.querySelector('#flat-canvas'))
+    const reserved = [...document.querySelectorAll('.flat-controls,.flat-caption,.flat-pin')].map(rect)
+    const labels = [...document.querySelectorAll('.flat-labels text')]
+      .filter(el => getComputedStyle(el).visibility === 'visible' && /组团|看台|二食堂|驿站/.test(el.textContent))
+    const overlaps = labels.filter(el => {
+      const b = rect(el)
+      return b.left < stage.left || b.right > stage.right || b.top < stage.top || b.bottom > stage.bottom ||
+        reserved.some(r => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top)
+    })
+    return { overlaps: overlaps.map(el => el.textContent), halls: labels.filter(el => /[35]组团.*大厅/.test(el.textContent)).length }
+  })
+  assert.ok(west.halls >= 2, 'west access points remain labelled')
+  assert.deepEqual(west.overlaps, [], 'west labels clear of controls and route pins')
+  if (shots) await phone.screenshot({ path: `${shots}/石湖-二食堂穿行.png` })
   await phone.close()
   const noGpu = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   // Mimic a device that does not expose WebGL; do not change production browser behavior.
