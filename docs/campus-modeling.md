@@ -10,7 +10,8 @@
 | --- | --- | --- |
 | 建筑位置、方向、道路或水体不对 | 校区的 `campus.json`，见下方数据表 | 不要直接平移 GLB 去补偿底图偏移 |
 | 普通楼过于平整 | [buildingModel.ts](../src/scene/buildingModel.ts) 的 `addFacadeDetail`、`addEntrance`、`addRoof` | 通用改动会影响多栋楼 |
-| 石湖 C4–C6、图书馆立面和设备 | [Blender 生成脚本](../scripts/shihu-architecture.py) 和 [细节加载器](../src/scene/shihu-detail.ts) | 校门细节单独用 [Node 脚本](../scripts/shihu-models.mjs) 生成 |
+| 石湖 C4–C6 | [合院尺寸](../src/data/teaching-courts.json) 与 [合院细节](../scripts/shihu-courts.py) | 公开静态地图采用东侧通廊，西端敞开 |
+| 图书馆及旧底图立面和设备 | [Blender 生成脚本](../scripts/shihu-architecture.py) 和 [细节加载器](../src/scene/shihu-detail.ts) | 校门细节单独用 [Node 脚本](../scripts/shihu-models.mjs) 生成 |
 | 石湖画面太空或地标不突出 | [shihu-landscape.ts](../src/scene/shihu-landscape.ts) 的树阵、铺地、展示高度 | 展示高度不用于计算楼层标高 |
 | 初始视角、全图或楼名 | [CampusScene.ts](../src/scene/CampusScene.ts) 的 `setHomeCamera`、`setOverviewCamera`、`focusBuilding`、`updateLabels` 与 [map-labels.ts](../src/ui/map-labels.ts) | 楼名根据屋顶投影和屏幕可见高度缩放，远处缩写，近处补充层数 |
 | 室内结构或路线 | `buildings[].floors`、`entrance`、`connectors`、`roads` | 立面上画了门，不代表该门可以通行 |
@@ -44,9 +45,29 @@
 
 [校区测试](../tests/campuses.test.ts) 在内存中将这个例子与一段道路加载，检查生成的路段和校园隔离。测试数据不会放进公开地图。
 
-## 3. 复现 C4 的立面
+## 3. 石湖 C4、C5、C6 合院
 
-石湖的四栋重点楼使用 [OSM 参考轮廓](../src/data/shihu-exteriors.json)。[shihu-survey.py](../scripts/shihu-survey.py) 将 OSM 轮廓居中、旋转并等比适配原场景，保留原包轮廓 `reference` 和局部偏移 `offsets`。如果编辑器改了轮廓，[exterior()](../src/data/shihu.ts) 会放弃旧的参考外形，防止壳与细节错位。来源、署名和复核方法见 [石湖资料审计](audit/shihu-reference.md)。
+以北朝上的总图为准，右侧为东。按校内反馈，三栋各有南北两排，阳台面向内院。六排仅通过东侧长廊连接。西端不设跨廊、顶棚或贯通楼板，C6 的院口与二号门道路对齐。颜色、尺寸、楼层、连通高度、绿化及室内路径均为示意，仍需按现场资料校对。
+
+1. [配置](../src/data/teaching-courts.json) 中的 `blocks` 由北至南排列。`axis` 是院落中心线的 Z 坐标，X 向东为正。东廊宽度为 `endDepth`。南北两条内阳台之间的净宽为 `courtRadius` 的两倍。连廊在一至三层贯通，四层仅保留 C4、C6 各自东端。变更楼层前先核对楼层数据和连接器。
+2. [平面和楼层](../src/data/teachingCourts.ts) 使用向西敞开的凹多边形，六排楼的西端彼此独立。三段东廊在楼间空隙的中线拼接。二维地图、Android、室内剖面和 [Three.js 主体](../src/scene/teachingCourts.ts) 共用同一组尺寸。调整位置时同步检查 [步道路口](../src/data/shihu-walks.ts)，特别是 `road-9` 与 C6 的轴线。
+3. 室内预览按教室所在排从西端进入，楼梯暂设在东侧。路线计算会检查连层关系、教室和内院。室外步行图仅到楼附近，楼间连廊不作为经核验的室外捷径。
+4. 只在打包的石湖公开地图应用这些示意修订。原校区包、编辑器和已保存的服务端数据保持独立。静态版请用 `npm run build` 和 `npm run preview` 验收。
+
+改尺寸或外墙细节后，在仓库根目录执行以下命令。Blender 输出 `public/models/shihu/courts/c4.glb`、`c5.glb` 和 `c6.glb`。三个文件只补充窗格、百叶、楼号等近景细节，基础模型在离线时也保留开口和连廊。
+
+```sh
+blender -b -t 2 --python-exit-code 1 -P scripts/shihu-courts.py
+npx vitest run tests/teaching-courts.test.ts tests/architecture.test.ts
+npm run build
+node android/tools/maps.mjs
+```
+
+[查看三栋合院](https://map.mioc.cc/demo.html?campus=shihu&view=3d) · [查看 C6 西入口](https://map.mioc.cc/demo.html?campus=shihu&view=3d&building=place-33) · [查看二号门步行线](https://map.mioc.cc/demo.html?campus=shihu&view=2d&from=place-02&to=place-33)
+
+### 旧底图与图书馆的立面生成
+
+旧底图的四栋重点楼使用 [OSM 参考轮廓](../src/data/shihu-exteriors.json)。[shihu-survey.py](../scripts/shihu-survey.py) 将 OSM 轮廓居中、旋转并等比适配原场景，保留原包轮廓 `reference` 和局部偏移 `offsets`。如果编辑器改了轮廓，[exterior()](../src/data/shihu.ts) 会放弃旧的参考外形，防止壳与细节错位。来源、署名和复核方法见 [石湖资料审计](audit/shihu-reference.md)。
 
 在 `scripts/shihu-architecture.py` 查找 `place-03`。它的配置为 `('c4', 4, 'ad5436', [6,0], [(-9,-15,34,11),(-36,12,22,8)])`。
 
@@ -67,7 +88,7 @@ node scripts/shihu-models.mjs
 git diff --stat -- public/models/shihu/
 ```
 
-用 `demo.html?campus=shihu&view=3d&building=place-03` 检查四面与屋顶。近景距离小于 620 个场景单位时请求 GLB，中景保留常规窗格和装饰，拉远至 1250 及以上隐藏细节。先看网络面板有没有加载 `models/shihu/c4.glb`，再检查墙面朝向、穿插和悬空。GLB 加载失败仍应能点击基础楼体。新校区先做通用外壳，后续按校区单独注册近景模型与来源记录。
+用 `demo.html?campus=shihu&view=3d&building=place-03` 检查四面与屋顶。近景距离小于 620 个场景单位时请求 GLB，中景保留常规窗格和装饰，拉远至 1250 及以上隐藏细节。先看网络面板有没有加载 `models/shihu/courts/c4.glb`（旧底图为 `models/shihu/c4.glb`），再检查墙面朝向、穿插和悬空。GLB 加载失败仍应能点击基础楼体。新校区先做通用外壳，后续按校区单独注册近景模型与来源记录。
 
 ## 4. 逐层建模和贯通空间
 

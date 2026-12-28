@@ -9,6 +9,8 @@ export const campusNames: Record<string, string> = {
 // A legacy estimated POI rectangle sits across the only mapped approach.
 // Keep the search entry, but do not present its placeholder as a real building.
 export function pointOnly(b: Building): boolean {
+  if (b.id === 'add-m1-09' && b.name === '外国语学院' &&
+      JSON.stringify(b.footprint) === '[[216,259],[252,259],[252,283],[216,283]]') return true
   if (b.id === 'add-m1-02' && b.name === '足球场' &&
       JSON.stringify(b.footprint) === '[[164,639],[188,639],[188,655],[164,655]]') return true
   return b.id === 'add-m1-01' && b.position[0] === 46 && b.position[1] === 224 &&

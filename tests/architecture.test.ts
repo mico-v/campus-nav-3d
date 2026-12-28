@@ -33,6 +33,7 @@ it('changes only exterior presentation and leaves the original navigation data i
 })
 
 it.each([
+  'shihu/courts/c4', 'shihu/courts/c5', 'shihu/courts/c6',
   'shihu/c4', 'shihu/c5', 'shihu/c6', 'shihu/library',
   'tianping/library', 'tianping/canteen', 'tianping/teaching-1',
 ])('ships a batched Blender exterior for %s', name => {

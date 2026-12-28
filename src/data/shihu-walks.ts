@@ -1,5 +1,6 @@
 import type { CanonicalCampusData, Road } from './campusData'
 import { addCampusLandscape } from './campusEnhancements'
+import { teachingCourts } from './teachingCourts'
 import { westDistrict, westRoads, westWalks } from './shihuWest'
 import { buildRoadNetwork } from './roadNetwork'
 
@@ -8,18 +9,19 @@ import { buildRoadNetwork } from './roadNetwork'
 type Line = [number, number][]
 const alignments: Record<string, Line> = {
   ...westRoads,
+  'road-9': [[-352,353],[46,353]],
   'road-14': [[970,-100],[1255,320]],
   'road-15': [[1073,-112],[1347,320]],
   'road-4': [[73,-121],[86,-108],[86,24],[79,115],[80,140]],
   'road-5': [[-50,340],[-50,249],[-35,215],[-35,180],[-46,172],[-10,100],[73,58],[86,24]],
   'road-6': [[-156,32],[-123,50],[86,49],[327,42],[329,-51],[309,-77],[202,-130],[112,-139],[73,-121],[-80,-120],[-156,32]],
   'road-node-m1-04': [[746,1013],[866,1013],[914,965],[969,959]],
-  'road-node-m1-07': [[64,350],[76,362],[76,410],[136,410],[148,422],[205,422],[215,444]],
-  'road-node-m1-08': [[64,350],[256,350],[316,410],[335,421],[335,439]],
-  'road-node-m1-09': [[64,350],[88,350],[100,338],[124,338],[136,326],[232,326],[244,314],[244,290],[264,290],[264,271]],
+  'road-node-m1-07': [[136,403],[148,422],[205,422],[215,444]],
+  'road-node-m1-08': [[76,353],[76,403],[300,403],[316,410],[335,421],[335,439]],
+  'road-node-m1-09': [[250,403],[250,309],[250,271],[250,145]],
   'walk-c-spine': [[470,120],[424,120],[424,145],[424,162],[424,300],[424,390],[400,470]],
   'walk-c-north': [[250,145],[424,145]],
-  'walk-c-middle': [[230,310],[424,310]],
+  'walk-c-middle': [[250,309],[424,309]],
   'walk-library-lake': [[1010,330],[1008,358],[1022,395],[1040,407],[1110,416],[1160,416]],
   'walk-lake-loop': [[1214,320],[1390,320],[1510,335],[1580,390],[1580,490],[1570,590],
     [1510,665],[1370,690],[1250,675],[1180,610],[1160,510],[1160,416],[1204,410],[1214,320]],
@@ -33,6 +35,9 @@ const alignments: Record<string, Line> = {
 }
 
 const links: [string, string, Line][] = [
+  ['c4-entry','学知楼西侧院口',[[47,177],[85,177]]],
+  ['c5-entry','学思楼西侧院口',[[46,265],[85,265]]],
+  ['c6-entry','学行楼西侧院口',[[46,353],[76,353],[85,353]]],
   ['arts', '艺术区步道', [[470,620],[585,620],[600,640]]],
   ['hall', '音乐厅南侧步道', [[603,604],[647,604],[647,505],[620,505],[610,549]]],
   ['quad', '南区教学楼间步道', [[764,562],[780,562],[780,575],[945,575],[945,553],[1010,553]]],
@@ -54,7 +59,8 @@ export function shihuWalks(data: CanonicalCampusData): CanonicalCampusData {
       access: { pedestrian: true, bicycle: false, vehicle: false } })
   }
   roads.push(...westWalks)
-  const current = { ...data, ...westDistrict(data), roads, roadNetwork: buildRoadNetwork(roads) }
+  const base = { ...data, ...westDistrict(data), roads, roadNetwork: buildRoadNetwork(roads) }
+  const current = { ...base, ...teachingCourts(base) }
   current.trees = []
   addCampusLandscape(current)
   return current

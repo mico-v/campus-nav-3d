@@ -240,7 +240,7 @@ export function resolveIndoorFloorPlan(
     }
     nextY += f.height ?? unitFloorHeight
   }
-  const layered = building.west?.kind==='dining' || isLibraryPlan(building) || sortedFloors.some(f => f.openings?.length)
+  const layered = !!building.court || building.west?.kind==='dining' || isLibraryPlan(building) || sortedFloors.some(f => f.openings?.length)
   const elevationY = level < 0
     ? LAYER.indoorSlab - 0.15
     : layered ? nextY : LAYER.indoorSlab + level * unitFloorHeight

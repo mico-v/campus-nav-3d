@@ -4,10 +4,12 @@ import androidx.compose.ui.geometry.Offset
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class Court(val wings: List<List<Offset>>, val spine: List<Offset>)
+
 data class Place(val id: String, val name: String, val kind: String, val center: Offset,
                  val outline: List<Offset>, val terms: List<String>,
                  val extraOutline: List<Offset> = emptyList(), val overhead: List<Offset> = emptyList(),
-                 val lobby: List<Offset> = emptyList(), val caption: String = "") {
+                 val lobby: List<Offset> = emptyList(), val caption: String = "", val court: Court? = null) {
     fun contains(point: Offset): Boolean {
         fun inside(ring: List<Offset>): Boolean {
             var inside = false
@@ -19,6 +21,7 @@ data class Place(val id: String, val name: String, val kind: String, val center:
             }
             return inside
         }
+        if (court != null) return inside(court.spine) || inside(outline)
         return inside(outline) || inside(extraOutline)
     }
 
@@ -43,7 +46,10 @@ fun parseCampus(json: String): Campus = JSONObject(json).run {
                     getJSONArray("center").point(), getJSONArray("outline").line(),
                     getJSONArray("terms").run { List(length()) { getString(it) } },
                     optJSONArray("extraOutline")?.line().orEmpty(), optJSONArray("overhead")?.line().orEmpty(),
-                    optJSONArray("lobby")?.line().orEmpty(), optString("caption"))
+                    optJSONArray("lobby")?.line().orEmpty(), optString("caption"),
+                    optJSONObject("court")?.run {
+                        Court(shapes("wings"), getJSONArray("spine").line())
+                    })
             }
         }
     }

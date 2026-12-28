@@ -1,3 +1,4 @@
+import { teachingShell } from './teachingCourts'
 import { westArchitecture } from './westArchitecture'
 import { groundRings, parcelHost } from '../data/shihuWest'
 import { architecturalRelief } from './architecture'
@@ -389,7 +390,10 @@ export class CampusScene {
         const materials = Array.isArray(material) ? material : [material]
         for (const item of materials) {
           if (!(item instanceof THREE.MeshStandardMaterial)) continue
-          if (role === 'building-body') {
+          if (role === 'teaching-shell') {
+            item.emissive.set(selected ? pal.selected : '#000000')
+            item.emissiveIntensity = selected ? .12 : 0
+          } else if (role === 'building-body') {
             item.color.set(buildingColor(this.shihuMap ? skyline(building) : building, selected, this.theme))
             item.emissive.set(selected ? pal.selected : '#000000')
             item.emissiveIntensity = selected ? 0.2 : 0
@@ -895,14 +899,14 @@ export class CampusScene {
         const shell = display ? exterior(b) : b
         const model = display ? skyline(shell) : b
         const westGate = this.tianpingMap && b.id === 'tp-west-gate'
-        const custom = westArchitecture(model, index === this.selectedIndex, this.theme === 'dark')
+        const custom = teachingShell(model, this.theme === 'dark') ?? westArchitecture(model, index === this.selectedIndex, this.theme === 'dark')
         const mesh = custom ?? buildBuilding(westGate ? { ...model, size: [model.size[1], model.size[0]] } : model, index === this.selectedIndex, this.theme)
         if (westGate) mesh.rotation.y = Math.PI / 2
         if (this.tianpingMap && ['tp-library', 'tp-teaching-1', 'tp-canteen'].includes(b.id)) {
           mesh.userData.detailFile = 'tianping/' + b.id.slice(3)
           mesh.userData.detailScale = 1
         }
-        if (display) configureDetail(mesh,model,shell !== b)
+        if (display && !b.court) configureDetail(mesh,model,shell !== b)
         if (!custom && (display || this.tianpingMap) && !mesh.userData.detailFile) {
           const relief = architecturalRelief(model, this.theme === 'dark')
           if (relief) mesh.add(relief)
@@ -910,7 +914,7 @@ export class CampusScene {
         this.buildingObjects.set(index, mesh)
         mesh.traverse((child) => {
           if (sun && child instanceof THREE.Mesh) {
-            child.castShadow = child.userData.role === 'building-body' || child.userData.role === 'building-roof'
+            child.castShadow = child.userData.role === 'teaching-shell' || child.userData.role === 'building-body' || child.userData.role === 'building-roof'
             child.receiveShadow = child.castShadow || child.userData.role === 'building-relief'
           }
           child.userData = { ...child.userData, kind: 'building', index }
@@ -993,7 +997,9 @@ export class CampusScene {
         name,
         tier,
         corners: buildingPolygon(this.shihuMap ? exterior(b) : b),
-        worldPosition: [b.position[0], this.shihuMap ? skyline(b).height+6 : b.height+2.6, b.position[1]],
+        worldPosition: b.court
+          ? [b.position[0],b.height+3,(b.court.wings[0][0][1]+b.court.wings[0][2][1])/2]
+          : [b.position[0], this.shihuMap ? skyline(b).height+6 : b.height+2.6, b.position[1]],
         element: btn,
       })
     })
@@ -1251,8 +1257,12 @@ export class CampusScene {
     if (!anchor) return this.setOverviewCamera(options)
     const [x,z] = anchor.position
     const portrait = this.camera.aspect < 1
-    const target = new THREE.Vector3(x+6, 15, z+(portrait ? 19 : 6))
-    const offset = new THREE.Vector3(.53,.54,.81).normalize().multiplyScalar(portrait ? 319 : 478)
+    const target = anchor.court
+      ? new THREE.Vector3(x-(portrait ? 3 : 39), 15, z+4)
+      : new THREE.Vector3(x+6, 15, z+(portrait ? 19 : 6))
+    const offset = anchor.court
+      ? new THREE.Vector3(portrait ? -.17 : -.38,1.45,1).normalize().multiplyScalar(portrait ? 365 : 428)
+      : new THREE.Vector3(.53,.54,.81).normalize().multiplyScalar(portrait ? 319 : 478)
     this.controls.maxDistance = Math.max(4200, this.campusSize * 3)
     this.camera.far = this.controls.maxDistance + this.campusSize
     this.camera.updateProjectionMatrix()
@@ -1364,20 +1374,22 @@ export class CampusScene {
     const [cx,cz] = b.west?.kind === 'dining' ? b.west.center : b.position
     const target = new THREE.Vector3(cx, Math.max(5, visibleHeight * .45), cz)
     const footprintSize = Math.max(b.size[0], b.size[1])
-    const dist = this.shihuMap || this.tianpingMap
+    const dist = b.court ? (this.compactMap ? 296 : 330)
+      : this.shihuMap || this.tianpingMap
       ? Math.max(this.tianpingMap ? 84 : 62, footprintSize * (this.compactMap ? 1.56 : 1.38) + b.height * .6)
       : Math.min(340, Math.max(46, footprintSize * 1.45 + b.height * 2.15))
     this.controls.minDistance = 8
     this.controls.maxDistance = Math.max(this.controls.maxDistance, dist * 4, 1800)
     this.controls.maxPolarAngle = Math.PI / 2.06
 
-    const azimuth = b.west?.kind==='stand' ? -.22
+    const azimuth = b.court ? (b.court.code === 'C6' ? 2.78 : 2.47)
+      : b.west?.kind==='stand' ? -.22
       : b.west?.kind==='dining' ? 1.48
       : b.west?.kind==='arcade' ? (b.west.cluster===1 ? Math.PI-.26 : .26)
       : this.tianpingMap && b.id === 'tp-library' ? 2.72 : this.shihuMap && b.id === 'place-05'
       ? 1.04
       : this.buildingAzimuth(b) - (this.shihuMap ? .34 : 0)
-    const pitchRad = ((b.west?.kind==='dining' ? 19 : b.west ? 33 : this.shihuMap ? 25 : 39) * Math.PI) / 180
+    const pitchRad = ((b.court ? (b.court.code === 'C6' ? 34 : 48) : b.west?.kind==='dining' ? 19 : b.west ? 33 : this.shihuMap ? 25 : 39) * Math.PI) / 180
     const horiz = Math.cos(pitchRad) * dist
     const vert = Math.sin(pitchRad) * dist
     const pos = new THREE.Vector3(

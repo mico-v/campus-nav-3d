@@ -80,6 +80,13 @@ app.innerHTML = `
         const b = shihu ? exterior(original) : original
         const [x, z] = b.position
         if (shihu && pointOnly(b)) return `<g data-place="${i}"><title>${esc(b.name)} · 位置待核</title><circle cx="${x}" cy="${z}" r="4"/></g>`
+        if (b.court) {
+          const { wings, spine } = b.court
+          return `<g data-place="${i}" class="teaching-court" data-category="academic"><title>${esc(b.name)}</title>
+            <polygon class="gallery" points="${coords(b.footprint!)}"/>
+            ${wings.map(row => `<polygon points="${coords(row)}"/>`).join('')}
+            <polygon class="spine" points="${coords(spine)}"/></g>`
+        }
         const plan = b.west
         const details = plan?.kind==='dining'
           ? '<polygon points="'+coords(plan.east)+'"/><polygon class="overhead" points="'+coords(plan.link)+'"/>'
@@ -253,7 +260,7 @@ const setSelection = (index: number | null, detail = '', level?: number): void =
   const floor = building.floors?.find((f) => f.level === level) ?? building.floors?.find(f => f.level === 0)
   const alias = shihu ? campusNames[building.id] : undefined
   place.innerHTML = `<div><strong>${esc(detail || building.name)}${alias ? ' · '+alias : ''}</strong>
-    <p>${detail ? esc(building.name)+' · ' : ''}${building.west && building.info ? esc(building.info) : isLibraryPlan(building) ? libraryNote : building.indoorSource === 'draft' ? '推测室内布局 · 门点未核验' : floor ? '楼层资料 · 待核验' : shihu && pointOnly(building) ? '仅为估计点位 · 楼址待核' : '室外地点'}</p></div>
+    <p>${detail ? esc(building.name)+' · ' : ''}${(building.west || building.court) && building.info ? esc(building.info) : isLibraryPlan(building) ? libraryNote : building.indoorSource === 'draft' ? '推测室内布局 · 门点未核验' : floor ? '楼层资料 · 待核验' : shihu && pointOnly(building) ? '仅为估计点位 · 楼址待核' : '室外地点'}</p></div>
     ${isLibraryPlan(building) ? `<a href="./structure.html?floor=${(floor?.level ?? 0) + 1}">查看图书馆 11 层分解模型</a>` : ''}
     <div class="flat-place-actions"><button type="button" data-end="from">设为起点</button><button type="button" data-end="to">去这里</button></div>
     ${floor ? `<div class="draft-floors">${building.floors!.map(f => `<button type="button" data-level="${f.level}" aria-pressed="${floor.level === f.level}">${esc(f.name || String(f.level + 1)+'F')}</button>`).join('')}</div>

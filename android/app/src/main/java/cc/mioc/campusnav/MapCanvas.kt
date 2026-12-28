@@ -83,7 +83,13 @@ fun CampusMap(campus: Campus, place: Place?, walk: Walk?, step: Step?, overview:
                 drawPath(shape, fill)
                 drawPath(shape, colors.surface, style = Stroke(1.dp.toPx()))
             }
-            block(b.outline)
+            if (b.court != null) {
+                drawPath(path(b.outline), colors.tertiary.copy(alpha = .33f))
+                b.court.wings.forEach { block(it) }
+                drawPath(path(b.court.spine), colors.tertiary)
+            } else if (b.outline.isEmpty()) {
+                drawCircle(fill, 4.dp.toPx(), project(b.center))
+            } else block(b.outline)
             if (b.extraOutline.isNotEmpty()) block(b.extraOutline)
             if (b.lobby.isNotEmpty()) drawPath(path(b.lobby), colors.tertiary)
             if (b.overhead.isNotEmpty()) {

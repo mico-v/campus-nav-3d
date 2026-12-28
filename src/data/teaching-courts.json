@@ -1,0 +1,15 @@
+{
+  "west": 88,
+  "east": 244,
+  "endDepth": 12,
+  "halfDepth": 35,
+  "courtRadius": 14,
+  "balconyDepth": 5,
+  "storey": 7.6,
+  "sharedLevels": 3,
+  "blocks": [
+    { "id": "place-03", "code": "C4", "axis": 177, "levels": 4, "brick": "b45a3c" },
+    { "id": "place-32", "code": "C5", "axis": 265, "levels": 3, "brick": "a65539" },
+    { "id": "place-33", "code": "C6", "axis": 353, "levels": 4, "brick": "b66542" }
+  ]
+}

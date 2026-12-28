@@ -136,7 +136,7 @@ export function planRoute(
   const anchor = (index: number, id: string): [number, number] => {
     const building = data.buildings[index]
     const shihu = mode === 'pedestrian' && data.name?.includes('石湖')
-    const west = shihu &&
+    const west = shihu && !building.court &&
       /^C[456]教学楼$/.test(building.name) && Math.abs(building.position[0] - 165) < 25
     const gate = shihu && building.id === 'place-02' && building.name === '二号门'
     const fallback = network.nodes.find(n => n.id === id)!.position
@@ -145,7 +145,7 @@ export function planRoute(
     const publicWalk = mode === 'pedestrian' && network.segments.some(s =>
       s.sourceIds?.some(source => source.startsWith('draft-') || source.startsWith('tp-')))
     if (publicWalk && !west && !gate) {
-      const position = building.west?.approach ?? building.position
+      const position = building.court?.approach ?? building.west?.approach ?? building.position
       return nearestProjection(network, { position, maxSnapDistance:180 }, mode)?.point ?? fallback
     }
     if (!west && !gate && originId !== destinationId) return fallback

@@ -110,7 +110,7 @@ try {
   await webgl.waitForURL(url => url.searchParams.get('step') === '1')
   await webgl.getByRole('button', { name: '暂停预览' }).click()
   assert.equal(await webgl.getByRole('button', { name: '自动预览' }).getAttribute('aria-pressed'), 'false')
-  const modelResponse = webgl.waitForResponse(r => r.url().endsWith('/c4.glb'), { timeout: 15000 })
+  const modelResponse = webgl.waitForResponse(r => r.url().endsWith('/courts/c4.glb'), { timeout: 15000 })
   await webgl.goto(`${base}/demo.html?view=3d&building=place-03`)
   assert.ok((await modelResponse).ok(), 'C4 close detail model served')
   await webgl.locator('#scene canvas').waitFor()

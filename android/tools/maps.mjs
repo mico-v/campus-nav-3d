@@ -10,7 +10,7 @@ try {
   const {loadMapCampus} = await vite.ssrLoadModule('/src/map-campus.ts')
   const {walkingGuide} = await vite.ssrLoadModule('/src/navigation/guide.ts')
   const {planRoute} = await vite.ssrLoadModule('/src/navigation/route.ts')
-  const {exterior, campusNames} = await vite.ssrLoadModule('/src/data/shihu.ts')
+  const {exterior, campusNames, pointOnly} = await vite.ssrLoadModule('/src/data/shihu.ts')
   const {parcelHost} = await vite.ssrLoadModule('/src/data/shihuWest.ts')
   const {sportsPlans} = await vite.ssrLoadModule('/src/data/shihuSports.ts')
   const {buildingCaption} = await vite.ssrLoadModule('/src/ui/map-labels.ts')
@@ -18,7 +18,8 @@ try {
     const {data} = await loadMapCampus(key)
     const buildings = data.buildings.map(b => ({
       id:b.id,name:b.name,category:b.category,center:b.position,
-      outline:(key==='shihu'?exterior(b):b).footprint ?? [],
+      outline:key==='shihu' && pointOnly(b) ? [] : (key==='shihu'?exterior(b):b).footprint ?? [],
+      court:b.court && {wings:b.court.wings, spine:b.court.spine},
       extraOutline:b.west?.east, overhead:b.west?.link, lobby:b.west?.lobby,
       caption:b.id===parcelHost ? '菜鸟驿站 · 1F' : b.west ? buildingCaption(b.name,70,0,false,false).text : undefined,
       terms:[campusNames[b.id], ...(b.aliases ?? []), ...(b.floors?.flatMap(f => f.rooms?.map(r => r.name) ?? []) ?? [])].filter(Boolean),

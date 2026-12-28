@@ -7,6 +7,7 @@ import { buildingPolygon, pointInWorldPolygon, polygonExtent, waterPolygon, type
 // Illustrative massing for the public viewer only. Never alter room elevations,
 // dimensions in the pack, or the coordinates used by the walking graph.
 export function skyline(b: Building): Building {
+  if (b.court) return b
   if (b.west) {
     // Only the parcel station has a recorded floor. Its dorm has the same
     // exterior storeys as the other wings.
@@ -28,6 +29,7 @@ function segmentDistance([x,z]: WorldPoint,[a,b]: WorldPoint,[u,v]: WorldPoint) 
 // outlines. Keep decorations out of the space used by every cutaway.
 function indoorPlates(buildings: Building[]) {
   return buildings.flatMap(b => {
+    if (b.court) return [b.footprint!, b.court.void]
     if (!b.floors?.length) return []
     const base = buildingPolygon(b)
     return Array.from(new Set(b.floors.map(f => f.footprint?.length && f.footprint.length >= 3 ? f.footprint : base)))

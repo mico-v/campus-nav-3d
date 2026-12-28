@@ -20,6 +20,22 @@ class OfflineTest {
         assertNull(viaWalk(next,next,c4))
     }
 
+    @Test fun teachingCourts() {
+        val campus = parseCampus(asset("shihu"))
+        val group = listOf("place-03", "place-32", "place-33").map { id -> campus.places.single { it.id == id } }
+        for (b in group) {
+            assertFalse(b.contains(b.center))
+            val plan = b.court!!
+            assertEquals(2, plan.wings.size)
+            for (wing in plan.wings) assertTrue(b.contains((wing[0] + wing[2]) / 2f))
+        }
+        group.zipWithNext().forEach { (a, b) ->
+            assertEquals(a.court!!.spine[3], b.court!!.spine[0])
+        }
+        val avenue = parseWalk(asset("shihu/place-02"), "place-33")!!
+        assertEquals(group.last().center.y, avenue.line.last().y, .1f)
+    }
+
     @Test fun westDistrict() {
         val places = parseCampus(asset("shihu")).places
         val dining = places.single { it.id == "place-14" }
