@@ -79,6 +79,17 @@ try {
   assert.ok(west.halls >= 2, 'west access points remain labelled')
   assert.deepEqual(west.overlaps, [], 'west labels clear of controls and route pins')
   if (shots) await phone.screenshot({ path: `${shots}/石湖-二食堂穿行.png` })
+  await phone.goto(`${base}/demo.html?view=2d&campus=shihu&from=place-02&to=place-33`)
+  await phone.locator('.flat-pin--origin').waitFor()
+  const gate = phone.locator('.flat-labels text').filter({ hasText: /^二号门$/ })
+  const gateBox = await gate.boundingBox()
+  const pinBox = await phone.locator('.flat-pin--origin').boundingBox()
+  assert.ok(gateBox && pinBox && gateBox.y + gateBox.height < pinBox.y, 'gate name clears origin pin')
+  const courtBox = await phone.locator('.teaching-court').filter({ hasText: 'C6教学楼' }).boundingBox()
+  const mapBox = await phone.locator('#flat-canvas').boundingBox()
+  assert.ok(courtBox && mapBox && courtBox.x + courtBox.width <= mapBox.x + mapBox.width,
+    'Gate 2 route includes the full C6 court and its east gallery')
+  if (shots) await phone.screenshot({ path: `${shots}/石湖-二号门至C6.png` })
   await phone.close()
   const noGpu = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   // Mimic a device that does not expose WebGL; do not change production browser behavior.

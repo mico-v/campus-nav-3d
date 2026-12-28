@@ -153,8 +153,14 @@ const controls = q<HTMLElement>('.flat-controls')
 const disclaimer = q<HTMLElement>('.flat-caption')
 const panel = q<HTMLElement>('.flat-panel')
 const head = q<HTMLElement>('.flat-sheet-head')
+// The path stops outside the court. Include both rows and the eastern
+// gallery so the entrance remains legible even on a narrow screen.
+const routeBox = (trip: RouteSummary): Box => {
+  const courts = data.buildings.filter(b => b.court && trip.stops.some(s => s.name === b.name))
+  return fit([...trip.geometry, ...courts.flatMap(b => b.footprint ?? [])], 240)
+}
 const overview = (): void => {
-  if (route) flyTo(fit(route.geometry, 240))
+  if (route) flyTo(routeBox(route))
 }
 
 let animation = 0
@@ -185,7 +191,7 @@ const setBox = (next: Box): void => {
   const rank = (el: SVGTextElement) => {
     const index = Number(el.dataset.index)
     const b = data.buildings[index]
-    if (b.west && stops.has(b.name)) return -1
+    if ((b.west || b.court || b.category === 'gate') && stops.has(b.name)) return -1
     return index === selectedIndex ? 0 : numberDorm(b) ? 1 : tianpingLandmark(b.id) ? 2 : 3
   }
   for (const label of labels.sort((a, b) => rank(a) - rank(b))) {
@@ -200,6 +206,11 @@ const setBox = (next: Box): void => {
     label.style.fontSize = round(cap.font * scale) + 'px'
     label.textContent = cap.text
     const w = (cap.width - (shihu ? 0 : cap.font * 1.2)) / 2
+    if (b.category === 'gate') {
+      const dy = stops.has(b.name) ? -16 : 0
+      label.setAttribute('dy', String(round(dy * scale)))
+      z += dy
+    }
     if (b.west) {
       // Shift the gallery caption towards its dorms, away from the bank road.
       const gap = (b.west.approach[0] - b.position[0]) / scale
@@ -339,7 +350,7 @@ function isIndoorPoi(building: Building, id: string): boolean {
   return Boolean(building.floors?.some((f) => f.rooms?.some((r) => r.id === id)))
 }
 function routeMarkers(): void {
-  if (!route) { overlay.replaceChildren(); return }
+  if (!route) { overlay.replaceChildren(); setBox(box); return }
   const active = steps[step]?.at
   const progress = active ? route.geometry.indexOf(active) : -1
   const arrows = route.geometry.slice(1).map(([x,z],i) => {
@@ -361,7 +372,7 @@ function editTrip(): void {
   showPanel(true)
   body.scrollTop = 0
 }
-function renderRoute(focus = true): void {
+function renderRoute(): void {
   player?.dispose()
   player = undefined
   route = null
@@ -396,7 +407,6 @@ function renderRoute(focus = true): void {
     <details class="flat-steps" open><summary>路线预览 · 手动选择步骤</summary><ol>${steps.map((item, i) => `<li><button type="button" data-step="${i}">${esc(item.text)}</button></li>`).join('')}</ol></details>`
   player = guidePlayer(q<HTMLElement>('.guide-actions'),steps,()=>step,moveStep)
   moveStep(-1)
-  if (focus) flyTo(fit(route.geometry, 240))
 }
 
 function moveStep(i: number): void {
@@ -421,8 +431,8 @@ function moveStep(i: number): void {
   })
   body.scrollTop = 0
   const dest = data.buildings[Number(to.value)]
-  if (current) flyTo(fit([current.at,steps[i+1]?.at ?? dest.position],240))
-  else overview()
+  if (!current || (i === 0 && steps.length === 2 && dest.court)) overview()
+  else flyTo(fit([current.at,steps[i+1]?.at ?? dest.position],240))
   routeMarkers()
 }
 function showFloor(index: number): void {
@@ -533,7 +543,7 @@ new ResizeObserver(() => setBox(box)).observe(stage)
 window.addEventListener('resize', () => setBox(box), { passive: true })
 q('#flat-zoom-in').addEventListener('click', () => zoom(0.77))
 q('#flat-zoom-out').addEventListener('click', () => zoom(1.3))
-q('#flat-reset').addEventListener('click', () => setBox(route ? fit(route.geometry, 240) : initialBox))
+q('#flat-reset').addEventListener('click', () => setBox(route ? routeBox(route) : initialBox))
 q('#flat-theme').addEventListener('click', () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
   document.documentElement.dataset.theme = next
