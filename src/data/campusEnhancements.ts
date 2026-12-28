@@ -140,8 +140,8 @@ const CAMPUS_RIVERS: RiverSpec[] = [
     id: 'river-west-campus',
     name: '西区环校河',
     centerline: [
-      [65, -185], [48, -100], [35, -10], [27, 75], [20, 150], [35, 225],
-      [42, 290], [12, 340], [-70, 395], [-190, 450], [-330, 490], [-500, 520],
+      [65, -185], [48, -100], [35, -10], [27, 75], [14, 150], [11, 225],
+      [10, 290], [-5, 350], [-75, 400], [-150, 435], [-285, 466], [-455, 492],
     ],
     widths: [20, 20, 19, 18, 18, 19, 20, 22, 24, 26, 25, 20],
     color: '#74b5c8',
@@ -150,10 +150,10 @@ const CAMPUS_RIVERS: RiverSpec[] = [
     id: 'river-west-dorm',
     name: '西区宿舍河',
     centerline: [
-      [-330, 490], [-250, 505], [-190, 535], [-145, 600], [-150, 680],
-      [-150, 760], [-160, 840], [-150, 925], [-165, 1010],
+      [-150, 435], [-150, 505], [-150, 600], [-150, 697],
+      [-150, 800], [-150, 925], [-150, 1018],
     ],
-    widths: [18, 18, 17, 16, 15, 14, 13, 12, 10],
+    widths: [16, 16, 16, 16, 15, 14, 12],
     color: '#79b9ca',
   },
   {
@@ -265,6 +265,7 @@ function buildingPolygon(building: Building): Point[] {
 
 function isClearForTree(point: Point, data: CampusData): boolean {
   for (const building of data.buildings) {
+    if (building.west?.kind==='dining' && pointInPolygon(point,building.west.east)) return false
     const polygon = buildingPolygon(building)
     if (pointInPolygon(point, polygon)) return false
     for (let index = 0; index < polygon.length; index += 1) {

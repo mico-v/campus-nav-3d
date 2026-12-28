@@ -235,9 +235,12 @@ export function resolveIndoorFloorPlan(
   for (const f of sortedFloors) {
     if (f.level < 0 || f.level >= level) continue
     lowerSlabs.push({ plate: f.footprint ?? buildingPolygon(building), openings: f.openings ?? [], y: nextY })
+    if (building.west?.kind==='dining' && f.level===0) {
+      lowerSlabs.push({plate:building.west.east, openings:[], y:nextY})
+    }
     nextY += f.height ?? unitFloorHeight
   }
-  const layered = isLibraryPlan(building) || sortedFloors.some(f => f.openings?.length)
+  const layered = building.west?.kind==='dining' || isLibraryPlan(building) || sortedFloors.some(f => f.openings?.length)
   const elevationY = level < 0
     ? LAYER.indoorSlab - 0.15
     : layered ? nextY : LAYER.indoorSlab + level * unitFloorHeight
@@ -381,6 +384,13 @@ export function buildIndoorCutaway(
   slabMesh.userData = { role: 'indoor-slab' }
   slabMesh.renderOrder = 10
   group.add(slabMesh)
+  if (plan.building.west?.kind==='dining' && plan.level===0) {
+    const east = new THREE.Mesh(extrudeFootprint(plan.building.west.east,pivot,slabThickness),slabMesh.material.clone())
+    east.position.copy(slabMesh.position)
+    east.renderOrder = slabMesh.renderOrder
+    east.userData = { role:'indoor-slab' }
+    group.add(east)
+  }
 
   for (const [i,opening] of plan.openings.entries()) {
     if (isLibraryPlan(plan.building)) {

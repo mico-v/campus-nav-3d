@@ -4,6 +4,9 @@ export function buildingCaption(name: string, span: number, floors: number, sele
   const font = Math.max(selected ? 13 : 10, Math.min(17, 8.8 + .022 * span))
   const short = name.match(/^C\d+(?=教学楼)/)?.[0] ?? name
     .replace(/^第([一二三四])教学楼$/, '$1教')
+    .replace(/^西区宿舍(\d+)组团(\d+)号楼$/, '$1组团$2幢')
+    .replace(/^西区(\d+)组团宿管大厅$/, '$1组团大厅')
+    .replace(/^西区田径场看台$/, '西看台')
     .replace(/^学生宿舍(\d+)号楼$/, '$1舍')
     .replace(/^综合服务中心＆超市$/, '超市')
   const caption = span < (name.startsWith('学生宿舍') ? 145 : 84) && !selected ? short : name

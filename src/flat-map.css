@@ -177,3 +177,7 @@ html[data-theme=dark] .sports-plan path { stroke:#b7d5cf; }
 }
 .guide-actions button[aria-pressed=true] { background:var(--accent); color:var(--accent-ink); }
 .flat-pin--via { fill:#c77b12; }
+
+.flat-buildings .overhead { fill: var(--accent); fill-opacity: .18; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
+.flat-buildings .lobby { fill: var(--accent); fill-opacity: .65; stroke-width: 1; }
+.flat-buildings .terrace { fill: none; stroke-width: 1.2; }

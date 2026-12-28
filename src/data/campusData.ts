@@ -44,6 +44,8 @@ export interface BuildingEntrance {
 }
 
 export interface Building {
+  /** Geometry and pedestrian approaches specific to the annotated west campus. */
+  west?: import('./shihuWest').WestPlan
   id: string
   name: string
   /** 搜索别名；pack 里 `aliases` 与旧 `alias` 在适配层归一到这里。 */

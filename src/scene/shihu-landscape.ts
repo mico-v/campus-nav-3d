@@ -7,6 +7,11 @@ import { buildingPolygon, pointInWorldPolygon, polygonExtent, waterPolygon, type
 // Illustrative massing for the public viewer only. Never alter room elevations,
 // dimensions in the pack, or the coordinates used by the walking graph.
 export function skyline(b: Building): Building {
+  if (b.west) {
+    // Only the parcel station has a recorded floor. Its dorm has the same
+    // exterior storeys as the other wings.
+    return b.west.kind==='residence' ? {...b,floors:undefined} : b
+  }
   if (b.category === 'gate' || b.category === 'landscape' || b.id.startsWith('add-m1-')) return b
   const height = b.category === 'library' ? b.height*1.72
     : b.category === 'sports' ? b.height*2.25

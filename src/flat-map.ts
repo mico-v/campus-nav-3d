@@ -1,3 +1,4 @@
+import { groundRings, parcelHost, standEdge } from './data/shihuWest'
 import { guidePlayer, turnIcon } from './ui/guide-player'
 import { buildingCaption } from './ui/map-labels'
 import { campusStreets } from './data/shihuGeometry'
@@ -79,12 +80,17 @@ app.innerHTML = `
         const b = shihu ? exterior(original) : original
         const [x, z] = b.position
         if (shihu && pointOnly(b)) return `<g data-place="${i}"><title>${esc(b.name)} · 位置待核</title><circle cx="${x}" cy="${z}" r="4"/></g>`
+        const plan = b.west
+        const details = plan?.kind==='dining'
+          ? '<polygon points="'+coords(plan.east)+'"/><polygon class="overhead" points="'+coords(plan.link)+'"/>'
+          : plan?.kind==='arcade' ? '<polygon class="lobby" points="'+coords(plan.lobby)+'"/>'
+          : plan?.kind==='stand' ? [82,87,92,97].map(r=>'<polyline class="terrace" points="'+coords(standEdge(r))+'"/>').join('') : ''
         const shape = b.footprint && b.footprint.length >= 3
           ? `<polygon points="${coords(b.footprint)}" />`
           : `<rect x="${round(x - 7)}" y="${round(z - 7)}" width="14" height="14" />`
-        return `<g data-place="${i}" data-category="${esc(b.category)}"><title>${esc(b.name)}</title>${shape}</g>`
+        return `<g data-place="${i}" data-category="${esc(b.category)}"><title>${esc(b.name)}</title>${shape}${details}</g>`
       }).join('')}</g>
-      <g class="flat-labels" aria-hidden="true">${data.buildings.filter((b) => !shihu || b.category === 'gate' || b.category === 'library' || /^C[456]教学楼$|^教学2楼$|^(二|三)食堂$|^音乐厅$|^行政楼$|^塔影阁$/.test(b.name)).map((b) => `<text data-index="${data.buildings.indexOf(b)}" x="${round(b.position[0])}" y="${round(b.position[1])}">${esc(b.name)}</text>`).join('')}</g>
+      <g class="flat-labels" aria-hidden="true">${data.buildings.filter((b) => !shihu || b.west || b.category === 'gate' || b.category === 'library' || /^C[456]教学楼$|^教学2楼$|^(二|三)食堂$|^音乐厅$|^行政楼$|^塔影阁$/.test(b.name)).map((b) => `<text data-index="${data.buildings.indexOf(b)}" x="${round(b.position[0])}" y="${round(b.position[1])}">${esc(b.name)}</text>`).join('')}</g>
       ${shihu ? '' : `<g class="tp-features" aria-hidden="true">${data.pois.filter(p => p.id === 'tp-football').map(p => `<text x="${p.position[0]}" y="${p.position[2]}">${esc(p.name)}</text>`).join('')}</g>`}
       <g id="flat-route" aria-hidden="true"></g>
     </svg>
@@ -168,7 +174,7 @@ const setBox = (next: Box): void => {
     const b = data.buildings[index]
     const landmark = numberDorm(b) || tianpingLandmark(b.id) || b.category === 'gate'
       || b.category === 'library' || /^C4教学楼$|^行政楼$/.test(b.name)
-    const cap = buildingCaption(b.name, Math.max(...b.size) / scale, 0, index === selectedIndex, landmark)
+    const cap = buildingCaption(b.id===parcelHost && b.west ? '菜鸟驿站 · 1F' : b.name, Math.max(...b.size) / scale, 0, index === selectedIndex, landmark)
     if (!cap.visible) { label.style.visibility = 'hidden'; continue }
     label.style.fontSize = round(cap.font * scale) + 'px'
     label.textContent = cap.text
@@ -215,7 +221,7 @@ const setSelection = (index: number | null, detail = '', level?: number): void =
   const floor = building.floors?.find((f) => f.level === level) ?? building.floors?.find(f => f.level === 0)
   const alias = shihu ? campusNames[building.id] : undefined
   place.innerHTML = `<div><strong>${esc(detail || building.name)}${alias ? ' · '+alias : ''}</strong>
-    <p>${detail ? esc(building.name)+' · ' : ''}${isLibraryPlan(building) ? libraryNote : building.indoorSource === 'draft' ? '推测室内布局 · 门点未核验' : floor ? '楼层资料 · 待核验' : shihu && pointOnly(building) ? '仅为估计点位 · 楼址待核' : '室外地点'}</p></div>
+    <p>${detail ? esc(building.name)+' · ' : ''}${building.west && building.info ? esc(building.info) : isLibraryPlan(building) ? libraryNote : building.indoorSource === 'draft' ? '推测室内布局 · 门点未核验' : floor ? '楼层资料 · 待核验' : shihu && pointOnly(building) ? '仅为估计点位 · 楼址待核' : '室外地点'}</p></div>
     ${isLibraryPlan(building) ? `<a href="./structure.html?floor=${(floor?.level ?? 0) + 1}">查看图书馆 11 层分解模型</a>` : ''}
     <div class="flat-place-actions"><button type="button" data-end="from">设为起点</button><button type="button" data-end="to">去这里</button></div>
     ${floor ? `<div class="draft-floors">${building.floors!.map(f => `<button type="button" data-level="${f.level}" aria-pressed="${floor.level === f.level}">${esc(f.name || String(f.level + 1)+'F')}</button>`).join('')}</div>
@@ -223,7 +229,7 @@ const setSelection = (index: number | null, detail = '', level?: number): void =
   if (!summary.hidden) editTrip()
   else showPanel(true)
   body.scrollTop = 0
-  setBox(fit(building.footprint?.length ? building.footprint : [building.position], 270))
+  setBox(fit(building.footprint?.length ? groundRings(building).flat() : [building.position], 270))
 }
 const ordered = data.buildings.map((building, index) => ({ building, index }))
   .sort((a, b) => Number(b.building.category === 'gate') - Number(a.building.category === 'gate') || a.building.name.localeCompare(b.building.name, 'zh-CN'))

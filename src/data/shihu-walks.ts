@@ -1,11 +1,13 @@
 import type { CanonicalCampusData, Road } from './campusData'
+import { addCampusLandscape } from './campusEnhancements'
+import { westDistrict, westRoads, westWalks } from './shihuWest'
 import { buildRoadNetwork } from './roadNetwork'
 
 // Schematic centre lines traced against the displayed footprints. Only use
 // these on the bundled Shihu map. Editor and server datasets retain authority.
 type Line = [number, number][]
 const alignments: Record<string, Line> = {
-  'road-11': [[-291,352],[-290.4567719271646,536.0750886166585],[-290,680],[-219,699],[-219,797],[-290.224794186732,797.0787374940323],[-290,842],[-290,1050]],
+  ...westRoads,
   'road-14': [[970,-100],[1255,320]],
   'road-15': [[1073,-112],[1347,320]],
   'road-4': [[73,-121],[86,-108],[86,24],[79,115],[80,140]],
@@ -51,5 +53,9 @@ export function shihuWalks(data: CanonicalCampusData): CanonicalCampusData {
       roadClass: 'walkway', surface: 'paving', sidewalk: false,
       access: { pedestrian: true, bicycle: false, vehicle: false } })
   }
-  return { ...data, roads, roadNetwork: buildRoadNetwork(roads) }
+  roads.push(...westWalks)
+  const current = { ...data, ...westDistrict(data), roads, roadNetwork: buildRoadNetwork(roads) }
+  current.trees = []
+  addCampusLandscape(current)
+  return current
 }

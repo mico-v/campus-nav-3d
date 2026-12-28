@@ -11,11 +11,16 @@ try {
   const {walkingGuide} = await vite.ssrLoadModule('/src/navigation/guide.ts')
   const {planRoute} = await vite.ssrLoadModule('/src/navigation/route.ts')
   const {exterior, campusNames} = await vite.ssrLoadModule('/src/data/shihu.ts')
+  const {parcelHost} = await vite.ssrLoadModule('/src/data/shihuWest.ts')
+  const {sportsPlans} = await vite.ssrLoadModule('/src/data/shihuSports.ts')
+  const {buildingCaption} = await vite.ssrLoadModule('/src/ui/map-labels.ts')
   for (const key of ['shihu','tianping']) {
     const {data} = await loadMapCampus(key)
     const buildings = data.buildings.map(b => ({
       id:b.id,name:b.name,category:b.category,center:b.position,
       outline:(key==='shihu'?exterior(b):b).footprint ?? [],
+      extraOutline:b.west?.east, overhead:b.west?.link, lobby:b.west?.lobby,
+      caption:b.id===parcelHost ? '菜鸟驿站 · 1F' : b.west ? buildingCaption(b.name,70,0,false,false).text : undefined,
       terms:[campusNames[b.id], ...(b.aliases ?? []), ...(b.floors?.flatMap(f => f.rooms?.map(r => r.name) ?? []) ?? [])].filter(Boolean),
     }))
     await mkdir(assets+'/'+key,{recursive:true})
@@ -34,7 +39,8 @@ try {
     const roads = data.roadNetwork.segments.filter(s=>s.access.pedestrian && s.kind!=='canal')
       .map(s=>s.centerline)
     const water = data.waters.map(w=>w.footprint??w.polygon??[])
-    const fields = data.fields.map(f=>f.footprint??[])
+    const plans = key === 'shihu' ? sportsPlans(data.fields) : null
+    const fields = data.fields.map(f=>plans?.get(f.id)?.areas[0]?.points ?? f.footprint ?? [])
     console.log(key,buildings.length,roads.length,water.length, fields.length)
     await writeFile(assets+'/'+key+'.json',encode({buildings,roads,water,fields,trees:data.trees}))
   }

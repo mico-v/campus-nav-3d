@@ -20,6 +20,18 @@ class OfflineTest {
         assertNull(viaWalk(next,next,c4))
     }
 
+    @Test fun westDistrict() {
+        val places = parseCampus(asset("shihu")).places
+        val dining = places.single { it.id == "place-14" }
+        fun middle(line: List<androidx.compose.ui.geometry.Offset>) = (line[0] + line[2]) / 2f
+        assertTrue(dining.contains(dining.center))
+        assertTrue(dining.contains(middle(dining.extraOutline)))
+        assertFalse(dining.contains(middle(dining.overhead)))
+        assertEquals(5, places.count { it.lobby.isNotEmpty() })
+        assertEquals("dorm", places.single { it.match("西区菜鸟驿站") != null }.kind)
+        assertNotNull(parseWalk(asset("shihu/west-hall-3"), "west-hall-5"))
+    }
+
     @Test fun bothCampuses() {
         val shihu = parseCampus(asset("shihu"))
         assertTrue(shihu.places.any { it.match("c4302") != null })

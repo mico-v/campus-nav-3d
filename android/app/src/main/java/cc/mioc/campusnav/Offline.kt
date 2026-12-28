@@ -5,7 +5,23 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class Place(val id: String, val name: String, val kind: String, val center: Offset,
-                 val outline: List<Offset>, val terms: List<String>) {
+                 val outline: List<Offset>, val terms: List<String>,
+                 val extraOutline: List<Offset> = emptyList(), val overhead: List<Offset> = emptyList(),
+                 val lobby: List<Offset> = emptyList(), val caption: String = "") {
+    fun contains(point: Offset): Boolean {
+        fun inside(ring: List<Offset>): Boolean {
+            var inside = false
+            var a = ring.lastOrNull() ?: return false
+            for (b in ring) {
+                if ((a.y > point.y) != (b.y > point.y) &&
+                    point.x < a.x + (b.x - a.x) * (point.y - a.y) / (b.y - a.y)) inside = !inside
+                a = b
+            }
+            return inside
+        }
+        return inside(outline) || inside(extraOutline)
+    }
+
     fun match(query: String): String? = (listOf(name) + terms).firstOrNull {
         it.replace("-", "").contains(query.trim().replace("-", ""), ignoreCase = true)
     }
@@ -25,7 +41,9 @@ fun parseCampus(json: String): Campus = JSONObject(json).run {
             getJSONObject(i).run {
                 Place(getString("id"), getString("name"), optString("category"),
                     getJSONArray("center").point(), getJSONArray("outline").line(),
-                    getJSONArray("terms").run { List(length()) { getString(it) } })
+                    getJSONArray("terms").run { List(length()) { getString(it) } },
+                    optJSONArray("extraOutline")?.line().orEmpty(), optJSONArray("overhead")?.line().orEmpty(),
+                    optJSONArray("lobby")?.line().orEmpty(), optString("caption"))
             }
         }
     }

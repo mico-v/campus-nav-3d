@@ -23,13 +23,13 @@ fun CampusMap(campus: Campus, place: Place?, walk: Walk?, step: Step?, overview:
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; isFakeBoldText = true } }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     val points = remember(place, walk, step, overview) {
-        step?.let { listOf(it.at) } ?: walk?.line ?: place?.outline?.ifEmpty { listOf(place.center) }
+        step?.let { listOf(it.at) } ?: walk?.line ?: place?.let { (it.outline + it.extraOutline).ifEmpty { listOf(it.center) } }
             ?: if (overview == 0) {
                 val focus = campus.places.firstOrNull { it.id == "place-03" }?.center
                     ?: campus.places.first { it.kind == "library" }.center
                 val half = if (campus.places.any { it.id == "place-03" }) 400f else 209f
                 listOf(focus - Offset(half,half), focus + Offset(half,half))
-            } else campus.places.flatMap { it.outline }
+            } else campus.places.flatMap { it.outline + it.extraOutline }
     }
     val bounds = remember(points) { Rect(points.minOf { it.x }, points.minOf { it.y },
         points.maxOf { it.x }, points.maxOf { it.y }) }
@@ -48,9 +48,11 @@ fun CampusMap(campus: Campus, place: Place?, walk: Walk?, step: Step?, overview:
         .pointerInput(viewport, bounds, overview) { detectTransformGestures { at, pan, z, _ -> zoom(z, at, pan) } }
         .pointerInput(viewport, bounds, overview) {
             detectTapGestures(onDoubleTap = { zoom(2f, it, Offset.Zero) }) { tap ->
-                campus.places.minByOrNull { (project(it.center) - tap).getDistance() }?.let { p ->
-                    val radius = p.outline.maxOfOrNull { (it - p.center).getDistance() } ?: 0f
-                    if ((project(p.center) - tap).getDistance() <= maxOf(25.dp.toPx(), radius * scale)) select(p)
+                val point = center + (tap - middle) / scale
+                val hit = campus.places.firstOrNull { it.contains(point) }
+                if (hit != null) select(hit)
+                else campus.places.minByOrNull { (project(it.center) - tap).getDistance() }?.let { p ->
+                    if ((project(p.center) - tap).getDistance() <= 25.dp.toPx()) select(p)
                 }
             }
         }) {
@@ -76,8 +78,20 @@ fun CampusMap(campus: Campus, place: Place?, walk: Walk?, step: Step?, overview:
                 b.kind == "dorm" -> colors.secondary.copy(alpha = .5f)
                 else -> colors.primary.copy(alpha = .4f)
             }
-            drawPath(path(b.outline), fill)
-            drawPath(path(b.outline), colors.surface, style = Stroke(1.dp.toPx()))
+            fun block(ring: List<Offset>) {
+                val shape = path(ring).apply { close() }
+                drawPath(shape, fill)
+                drawPath(shape, colors.surface, style = Stroke(1.dp.toPx()))
+            }
+            block(b.outline)
+            if (b.extraOutline.isNotEmpty()) block(b.extraOutline)
+            if (b.lobby.isNotEmpty()) drawPath(path(b.lobby), colors.tertiary)
+            if (b.overhead.isNotEmpty()) {
+                val bridge = path(b.overhead).apply { close() }
+                drawPath(bridge, colors.primary.copy(alpha = .22f))
+                drawPath(bridge, colors.primary, style = Stroke(1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))))
+            }
         }
         walk?.let {
             val route = path(it.line)
@@ -96,7 +110,8 @@ fun CampusMap(campus: Campus, place: Place?, walk: Walk?, step: Step?, overview:
             else -> 2
         } }) {
             val pos = project(b.center)
-            val text = if (b.name.startsWith("学生宿舍")) b.name.removePrefix("学生宿舍").replace("号楼","舍") else b.name
+            val text = if (b.caption.isNotEmpty()) b.caption
+                else if (b.name.startsWith("学生宿舍")) b.name.removePrefix("学生宿舍").replace("号楼","舍") else b.name
             paint.textSize = (10.dp.toPx() + scale * .6f).coerceAtMost(16.dp.toPx())
             val half = paint.measureText(text) / 2 + 4.dp.toPx()
             val box = Rect(pos.x - half, pos.y - paint.textSize, pos.x + half, pos.y + paint.textSize)

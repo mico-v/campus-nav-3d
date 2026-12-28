@@ -1,3 +1,5 @@
+import { westArchitecture } from './westArchitecture'
+import { groundRings, parcelHost } from '../data/shihuWest'
 import { architecturalRelief } from './architecture'
 import { tianpingLandmark } from '../data/tianping'
 import { aprons, gardens, skyline, streetscape } from './shihu-landscape'
@@ -475,12 +477,13 @@ export class CampusScene {
           { animate, durationMs: sameFloor ? 540 : 780 },
         )
       } else {
-        const center = polygonCentroid2D(plan.plate)
-        const span = polygonSpanMeters(plan.plate)
+        const hall = plan.building.west?.kind === 'dining' ? plan.building.west : undefined
+        const center = hall?.center ?? polygonCentroid2D(plan.plate)
+        const span = hall ? plan.building.size[0] : polygonSpanMeters(plan.plate)
         this.frameIndoorTarget(
           center,
           plan.elevationY + 0.5,
-          isLibraryPlan(plan.building) ? span * (compact ? 1.35 : 1.1) : compact ? Math.max(40, span * 1.5)
+          hall ? span*1.42 : isLibraryPlan(plan.building) ? span * (compact ? 1.35 : 1.1) : compact ? Math.max(40, span * 1.5)
             : Math.min(180, Math.max(40, span * 1.08)),
           plan.principalAngleRad,
           { animate, durationMs: sameFloor ? 520 : 800 },
@@ -892,14 +895,15 @@ export class CampusScene {
         const shell = display ? exterior(b) : b
         const model = display ? skyline(shell) : b
         const westGate = this.tianpingMap && b.id === 'tp-west-gate'
-        const mesh = buildBuilding(westGate ? { ...model, size: [model.size[1], model.size[0]] } : model, index === this.selectedIndex, this.theme)
+        const custom = westArchitecture(model, index === this.selectedIndex, this.theme === 'dark')
+        const mesh = custom ?? buildBuilding(westGate ? { ...model, size: [model.size[1], model.size[0]] } : model, index === this.selectedIndex, this.theme)
         if (westGate) mesh.rotation.y = Math.PI / 2
         if (this.tianpingMap && ['tp-library', 'tp-teaching-1', 'tp-canteen'].includes(b.id)) {
           mesh.userData.detailFile = 'tianping/' + b.id.slice(3)
           mesh.userData.detailScale = 1
         }
         if (display) configureDetail(mesh,model,shell !== b)
-        if ((display || this.tianpingMap) && !mesh.userData.detailFile) {
+        if (!custom && (display || this.tianpingMap) && !mesh.userData.detailFile) {
           const relief = architecturalRelief(model, this.theme === 'dark')
           if (relief) mesh.add(relief)
         }
@@ -1054,7 +1058,8 @@ export class CampusScene {
       if (this.indoorState?.buildingIndex === selection.index) return
       const building = this.data.buildings[selection.index]
       if (building && !this.displayOptions.showEditorAids && pointOnly(building)) return
-      if (building) this.lineHighlight(buildingPolygon(this.displayOptions.showEditorAids === false ? exterior(building) : building))
+      if (building?.west?.kind === 'dining') groundRings(building).forEach(ring=>this.lineHighlight(ring))
+      else if (building) this.lineHighlight(buildingPolygon(this.displayOptions.showEditorAids === false ? exterior(building) : building))
     } else if (selection.kind === 'road') {
       const road = this.data.roads[selection.index]
       if (road) this.lineHighlight(buildRoadOutline(road.points, road.width + 2))
@@ -1356,7 +1361,8 @@ export class CampusScene {
     const b = this.data.buildings[index]
     if (!b) return
     const visibleHeight = this.shihuMap ? skyline(b).height : b.height
-    const target = new THREE.Vector3(b.position[0], Math.max(5, visibleHeight * .45), b.position[1])
+    const [cx,cz] = b.west?.kind === 'dining' ? b.west.center : b.position
+    const target = new THREE.Vector3(cx, Math.max(5, visibleHeight * .45), cz)
     const footprintSize = Math.max(b.size[0], b.size[1])
     const dist = this.shihuMap || this.tianpingMap
       ? Math.max(this.tianpingMap ? 84 : 62, footprintSize * (this.compactMap ? 1.56 : 1.38) + b.height * .6)
@@ -1365,10 +1371,13 @@ export class CampusScene {
     this.controls.maxDistance = Math.max(this.controls.maxDistance, dist * 4, 1800)
     this.controls.maxPolarAngle = Math.PI / 2.06
 
-    const azimuth = this.tianpingMap && b.id === 'tp-library' ? 2.72 : this.shihuMap && b.id === 'place-05'
+    const azimuth = b.west?.kind==='stand' ? -.22
+      : b.west?.kind==='dining' ? 1.48
+      : b.west?.kind==='arcade' ? (b.west.cluster===1 ? Math.PI-.26 : .26)
+      : this.tianpingMap && b.id === 'tp-library' ? 2.72 : this.shihuMap && b.id === 'place-05'
       ? 1.04
       : this.buildingAzimuth(b) - (this.shihuMap ? .34 : 0)
-    const pitchRad = ((this.shihuMap ? 25 : 39) * Math.PI) / 180
+    const pitchRad = ((b.west?.kind==='dining' ? 19 : b.west ? 33 : this.shihuMap ? 25 : 39) * Math.PI) / 180
     const horiz = Math.cos(pitchRad) * dist
     const vert = Math.sin(pitchRad) * dist
     const pos = new THREE.Vector3(
@@ -1640,7 +1649,8 @@ export class CampusScene {
       const width = Math.max(0,(right-left)*w/2)
       const span = Math.min(width, width*.52 + Math.abs(roofY-baseY)*h*.98)
       const landmark = tianpingLandmark(b.id) || b.category === 'gate' || b.category === 'library' || /^C4教学楼$|^行政楼$|^体育馆2$/.test(b.name)
-      const caption = buildingCaption(entry.name,span,b.floors?.length ?? 0,selected,landmark)
+      const parcel = b.id === parcelHost && !!b.west
+      const caption = buildingCaption(parcel ? '菜鸟驿站 · 1F' : entry.name,span,parcel ? 0 : b.floors?.length ?? 0,selected,landmark)
       const p = this.tempVector.set(wx,y,wz).project(this.camera)
       return { entry,caption,selected,depth:p.z, x:(1+p.x)*w/2,y:(1-p.y)*h/2,
         priority:selected ? -1 : landmark ? 0 : entry.tier }

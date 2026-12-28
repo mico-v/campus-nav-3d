@@ -145,7 +145,8 @@ export function planRoute(
     const publicWalk = mode === 'pedestrian' && network.segments.some(s =>
       s.sourceIds?.some(source => source.startsWith('draft-') || source.startsWith('tp-')))
     if (publicWalk && !west && !gate) {
-      return nearestProjection(network, { position:building.position, maxSnapDistance:180 }, mode)?.point ?? fallback
+      const position = building.west?.approach ?? building.position
+      return nearestProjection(network, { position, maxSnapDistance:180 }, mode)?.point ?? fallback
     }
     if (!west && !gate && originId !== destinationId) return fallback
     const position: [number, number] = west ? [47, building.position[1]] : building.position
