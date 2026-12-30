@@ -1,6 +1,6 @@
 # 从校园总平图到可导航的三维建筑
 
-如果你准备提供资料，先看 [天平校区采集清单](tianping-handoff.md)。只想运行项目，在仓库根目录用 Node.js 22 或 24 执行 `npm ci` 和 `npm run dev`，打开终端打印的地址加 `/demo.html?campus=shihu&view=3d`。已提交的模型可直接加载，只有重新生成精细立面时需要 Blender。
+如果你准备提供资料，先看 [石湖拍摄取材计划](shihu-survey.md) 或 [天平校区采集清单](tianping-handoff.md)。只想运行项目，在仓库根目录用 Node.js 22 或 24 执行 `npm ci` 和 `npm run dev`，打开终端打印的地址加 `/demo.html?campus=shihu&view=3d`。已提交的模型可直接加载，只有重新生成精细立面时需要 Blender。
 
 ## 1. 先确定要改哪一层
 

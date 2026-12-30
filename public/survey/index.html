@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f9faf6">
+<link rel="icon" href="data:,">
+<title>石湖校区 · 实景拍摄手册</title>
+<link rel="stylesheet" href="./survey.css">
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="33" height="33" viewBox="0 0 34 34"><rect width="34" height="34" rx="10" fill="#055854"/><circle cx="17" cy="19" r="7" fill="none" stroke="white" stroke-width="2"/><path d="M13 9 L17 3 21 9" fill="#ffa777"/><circle cx="17" cy="19" r="2" fill="white"/></svg>石湖取材</div>
+  <div class="counter" id="total"></div>
+  <button id="guide">拍法</button><button id="export">导出记录</button>
+</header>
+<main>
+  <div class="canvas">
+    <div class="area"><button id="choose" aria-label="选择分区或查找点号"></button><button id="queue">点位清单</button></div>
+    <div id="field">
+      <svg id="map" role="group" aria-label="拍摄站位图，橙色箭头为镜头方向"></svg>
+      <div class="north" aria-hidden="true">北<br>↑</div>
+      <div class="tools"><button id="plus" aria-label="放大">＋</button><button id="minus" aria-label="缩小">−</button><button id="fit" aria-label="恢复分区视野">⛶</button></div>
+    </div>
+    <div class="legend"><span><b>●</b> 站位　<i>▲</i> 朝向　图上北</span><span>示意图 · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></span></div>
+  </div>
+  <section>
+    <div class="scroll">
+      <div class="eyebrow"><strong id="id"></strong><span id="state"></span><span id="count"></span></div>
+      <div class="headline"><h1 id="where"></h1><span id="heading"></span></div>
+      <div id="subject"></div>
+      <div id="shot"></div>
+      <label for="files">照片编号 <small>可以填原文件名范围</small></label>
+      <input id="files" autocomplete="off" maxlength="280" placeholder="例如 IMG_4120–4125">
+      <label for="memo">现场备注</label>
+      <textarea id="memo" rows="2" maxlength="1000" placeholder="例如 现场向南挪了几步，实际镜头朝东北"></textarea>
+      <div id="roads"></div>
+      <div class="tip"><b>本区拍摄顺序</b><p id="way"></p><p id="tip"></p></div>
+      <p class="caution">只在允许拍摄的公共步行区域停留。道路中心、临水点均请移到安全侧。站位与箭头仅作示意，按地标找方向。照片留在手机里，手册仅存编号和备注。换设备前请导出。</p>
+    </div>
+    <footer><button id="prev" aria-label="上一点">‹</button><button id="skip">待补</button><button class="primary" id="done">已拍，下一点</button><button id="next" aria-label="下一点">›</button></footer>
+  </section>
+</main>
+<dialog id="modal">
+  <div class="bar"><strong id="title"></strong><button id="close" aria-label="关闭">×</button></div>
+  <div id="sheet"></div>
+</dialog>
+<template id="manual">
+ <article>
+ <h2>先拍 A 区，再校准</h2>
+ <p>从二号门到 C6，先完成 A01–A08。每点拍 3 到 5 张，按顺序约 24 到 40 张。拿这组核对开口、路轴与比例后，再分区补拍。</p>
+ <h2>看懂箭头</h2>
+ <p>地图上北下南。圆点是站位附近，橙色尖头指镜头方向。按参照物找位置，图上角度不能替代实地方位。点选或双指缩放地图，点分区名称查编号。</p>
+ <h2>同一站的照片顺序</h2>
+ <p>① 横屏 1×，平视拍地面至屋顶的全景。② 从左向右取关键接缝、转角或道路分支。③ 在安全步道横移几步斜拍，仍带上原参照物。条件允许时，量一处可安全接触的公开尺寸，注明位置与单位。远处高楼可退后补竖幅。</p>
+ <h2>连续墙面和道路</h2>
+ <p>沿墙移动，每张保留上张约七成内容。路口逐支路拍去向，直段隔一段前后各拍，转弯、桥头、变宽和坡道都要补。点下方的道路名称可点亮对应中心线，紫线仅供核对，不代表可走。</p>
+ <h2>遇到复杂结构</h2>
+ <p>连廊拍两端、楼层、下方净空。庭院拍开口、对面与仰角。阶梯教室拍外墙窗带、入口高差和侧面，跨层边界记为待核。室内另按许可安排。</p>
+ <h2>回传照片</h2>
+ <p>填手机原编号范围，跨日期另记日期。也可按 A07_01、A07_02 依次命名。新增点写 A07a，记与原点的方位和移动量。拍完一段导出 CSV，与原图或压缩包一起发来。不要公开提交含人脸、车牌或可识别个人的照片。</p>
+ <h2>安全与记录</h2>
+ <p>遵守校方规定，不入禁区、不在车道停留、不拍寝室内部和出入凭证。无法靠近就隔路拍或标为待补。现场与图不一致以现场为准。记录只保存在当前浏览器，隐私模式或清缓存可能丢失。</p>
+ <p>石湖校区示意底图 62d2633 · 部分轮廓及水系 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap 贡献者</a>，ODbL 1.0。校区图未配准 GPS。</p>
+ </article>
+</template>
+<div id="notice" role="status"></div>
+<script src="./shihu.js"></script>
+<script src="./map.js"></script>
+<script src="./survey.js"></script>
+</body>
+</html>
