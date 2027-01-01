@@ -20,7 +20,7 @@ try {
       id:b.id,name:b.name,category:b.category,center:b.position,
       outline:key==='shihu' && pointOnly(b) ? [] : (key==='shihu'?exterior(b):b).footprint ?? [],
       court:b.court && {wings:b.court.wings, spine:b.court.spine},
-      extraOutline:b.west?.east, overhead:b.west?.link, lobby:b.west?.lobby,
+      extraOutline:b.west?.east, overhead:b.court?.overhead ?? b.west?.link, lobby:b.west?.lobby,
       caption:b.id===parcelHost ? '菜鸟驿站 · 1F' : b.west ? buildingCaption(b.name,70,0,false,false).text : undefined,
       terms:[campusNames[b.id], ...(b.aliases ?? []), ...(b.floors?.flatMap(f => f.rooms?.map(r => r.name) ?? []) ?? [])].filter(Boolean),
     }))

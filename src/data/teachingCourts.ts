@@ -1,5 +1,5 @@
 import type { Building, CanonicalCampusData } from './campusData'
-import { corridors } from './shihu'
+import { corridors, exterior } from './shihu'
 import config from './teaching-courts.json'
 
 type Point = [number, number]
@@ -15,17 +15,38 @@ export interface TeachingCourt {
   void: Point[]
   wings: Point[][]
   spine: Point[]
+  overhead?: Point[]
   stairs: Point
   approach: Point
 }
 
-// Each floor is U-shaped. The west end stays open to the sky, including
-// the ground floor. Only the east spine continues between the three blocks.
+// Match only the unchanged public outlines. Editing a building invalidates
+// the assumption that the survey mesh and its camera still fit.
+function surveyFrontage(b: Building) {
+  const item = config.frontages.find(row => row.id === b.id)
+  if (!item || b.floors?.length ||
+      Math.hypot(item.center[0]-b.position[0],item.center[1]-b.position[1]) >= .01) return
+  if (item.code === 'gate' ? b.name === '二号门' : exterior(b) !== b) return item
+}
+
+function frontage(b: Building) {
+  const item = surveyFrontage(b)
+  if (!item) return b
+  const gate = item.code === 'gate'
+  const info = gate ? '按校内回望照片重建门卫室和蓝色弧顶雨棚。实际出入规则以现场为准。'
+    : item.code === 'C7' ? '南侧可见环境科学与工程学院标牌和内退玻璃门厅。其余立面与高度为示意。'
+    : '格栅外墙与楼梯塔参考实拍。与西侧高台的接点为推测，跨楼通行条件待核。'
+  return { ...b, surveyCode:item.code, height:gate ? 10 : 4*storey, info:b.info || info }
+}
+
+// The west approaches are open at grade. A07 and B11 show a recessed
+// transverse gallery upstairs. Only the east side spans the gaps between blocks.
 function reshape(b: Building): Building {
   const i = blocks.findIndex(block => block.id === b.id)
   const old = corridors[b.id]
-  if (i < 0 || !old || b.indoorSource !== 'draft' || !b.floors?.length) return b
-  const { code, axis, levels } = blocks[i]
+  if (i < 0) return frontage(b)
+  if (!old || b.indoorSource !== 'draft' || !b.floors?.length) return b
+  const { code, axis, levels, link } = blocks[i]
   const top = axis - halfDepth, bottom = axis + halfDepth
   const footprint: Point[] = [
     ...rect(west,top,east,bottom),
@@ -39,6 +60,7 @@ function reshape(b: Building): Building {
     void: rect(west, axis - courtRadius, east - endDepth, axis + courtRadius),
     wings: [rect(west,top,east-endDepth,axis-innerEdge), rect(west,axis+innerEdge,east-endDepth,bottom)],
     spine: rect(east-endDepth,first,east,last),
+    overhead: link ? rect(link[0],axis-courtRadius,link[1],axis+courtRadius) : undefined,
     stairs: [eastLanding, axis],
     approach: [west-3,axis],
   }
@@ -48,11 +70,19 @@ function reshape(b: Building): Building {
   const projectX = (x: number) => west + 2 + (x-min) * (east - endDepth - west - 4) / (max-min)
   return {
     ...b, court, footprint, position:[(west+east)/2,axis], size:[east-west,halfDepth*2], height:storey*levels,
-    info: '南北两排教学楼的阳台朝向内院，西端敞开。仅东侧长廊连接 C4、C5、C6。楼层、门点及通行条件待核。' +
+    info: '南北两排阳台朝内，西侧首层敞开。' +
+      (link ? '院口上方有楼内短廊。' : '院口上方结构待核。') +
+      '东侧低廊串联 C4、C5、C6。高台与 C1–C3 的接点为推测，通行条件待核。' +
       (code === 'C6' ? '西侧院口正对二号门道路。' : ''),
     entrance: undefined,
     floors: b.floors.map(f => ({
-      ...f, height:storey, footprint, openings:[],
+      ...f, height:storey,
+      footprint: !link || f.level === 0 ? footprint : [
+        ...rect(west,top,east,bottom),
+        [west,axis+courtRadius],[link[0],axis+courtRadius],
+        [link[0],axis-courtRadius],[west,axis-courtRadius],
+      ],
+      openings: !link || f.level === 0 ? [] : [rect(link[1],axis-courtRadius,east-endDepth,axis+courtRadius)],
       portals: f.level === 0 ? [-1,1].map(side => ({
         id:code.toLowerCase() + (side < 0 ? '-north' : '-south'),
         kind:'entrance' as const, at:[west,axis+side*balcony] as Point,

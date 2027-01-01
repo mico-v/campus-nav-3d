@@ -1,13 +1,14 @@
 import * as THREE from 'three'
 import type { CampusData, Building } from '../data/campusData'
 import { exterior, pointOnly } from '../data/shihu'
+import courts from '../data/teaching-courts.json'
 import { sportsPlans } from '../data/shihuSports'
 import { buildingPolygon, pointInWorldPolygon, polygonExtent, waterPolygon, type WorldPoint } from './displayRules'
 
 // Illustrative massing for the public viewer only. Never alter room elevations,
 // dimensions in the pack, or the coordinates used by the walking graph.
 export function skyline(b: Building): Building {
-  if (b.court) return b
+  if (b.court || b.surveyCode) return b
   if (b.west) {
     // Only the parcel station has a recorded floor. Its dorm has the same
     // exterior storeys as the other wings.
@@ -36,6 +37,13 @@ function indoorPlates(buildings: Building[]) {
   })
 }
 
+// Preserve views through the west approaches and the two deck landings.
+// The survey models supply their own planters in this area.
+function clearApproach([x,z]: WorldPoint) {
+  return (x>244 && x<318 && z>119 && z<405) ||
+    (x>36 && x<courts.west && courts.blocks.some(b=>Math.abs(b.axis-z)<17))
+}
+
 // Deterministic street planting with exclusions for paths, buildings, pitches,
 // water and the canopy of existing trees. It never creates walkable edges.
 export function gardens(data: CampusData) {
@@ -47,9 +55,12 @@ export function gardens(data: CampusData) {
   const paths = data.roads.flatMap(r=>r.points.slice(1).map((p,i)=>({
     a:r.points[i],b:p,margin:r.width/2+6,
   })))
-  const trees = [...data.trees]
+  // Keep the deck stairs and its elevated spans clear of decorative trees.
+  const hasDeck = data.buildings.some(b => b.court)
+  const trees = data.trees.filter(p => !hasDeck || !clearApproach(p))
   function plant(x: number, z: number) {
     const p: WorldPoint = [x,z]
+    if (hasDeck && clearApproach(p)) return
     if (exclusions.some(o=>x >= o.minX-6 && x<=o.maxX+6 && z>=o.minZ-6 && z<=o.maxZ+6 &&
       (pointInWorldPolygon(p,o.ring) || o.ring.some((a,i)=>segmentDistance(p,a,o.ring[(i+1)%o.ring.length])<6)))) return
     if (paths.some(({a,b,margin})=>segmentDistance(p,a,b)<margin)) return
@@ -113,7 +124,9 @@ export function streetscape(data: CampusData, dark: boolean) {
   const streets = (data.roadNetwork?.segments ?? []).flatMap(seg=>seg.centerline.slice(1).map((end,i)=>({
     start:seg.centerline[i], end, width:seg.width,
   })))
+  const hasDeck = data.buildings.some(b => b.court)
   const blocked = (p: WorldPoint) => {
+    if (hasDeck && clearApproach(p)) return true
     const [x,z] = p
     return lots.some(l=>x>=l.minX && x<=l.maxX && z>=l.minZ && z<=l.maxZ && pointInWorldPolygon(p,l.ring)) ||
       streets.some(s=>segmentDistance(p,s.start,s.end)<s.width/2+1.2)

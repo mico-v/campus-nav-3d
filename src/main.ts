@@ -538,7 +538,10 @@ function resizeMap(): void {
 }
 resizeMap()
 if (routeState.origin !== null || routeState.destination !== null) campus.setOverviewCamera()
-else campus.setHomeCamera()
+else {
+  campus.setHomeCamera()
+  if (deepLinkBuildingIndex < 0) campus.focusSurveyShot(new URLSearchParams(location.search).get('shot') ?? '')
+}
 
 if (deepLinkBuildingIndex >= 0 && routeState.origin === null && routeState.destination === null) {
   if (indoorLevel !== null) {

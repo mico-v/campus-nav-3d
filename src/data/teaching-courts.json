@@ -6,10 +6,21 @@
   "courtRadius": 14,
   "balconyDepth": 5,
   "storey": 7.6,
-  "sharedLevels": 3,
+  "sharedLevels": 2,
   "blocks": [
-    { "id": "place-03", "code": "C4", "axis": 177, "levels": 4, "brick": "b45a3c" },
-    { "id": "place-32", "code": "C5", "axis": 265, "levels": 3, "brick": "a65539" },
-    { "id": "place-33", "code": "C6", "axis": 353, "levels": 4, "brick": "b66542" }
+    { "id": "place-03", "code": "C4", "axis": 177, "levels": 4, "link": null },
+    { "id": "place-32", "code": "C5", "axis": 265, "levels": 3, "link": [101, 109] },
+    { "id": "place-33", "code": "C6", "axis": 353, "levels": 4, "link": [104, 112] }
+  ],
+  "frontages": [
+    { "id": "osm-named-356627225", "code": "C1", "center": [364.063, 214.394], "size": [91.312, 26.6] },
+    { "id": "osm-named-356627222", "code": "C2", "center": [366.408, 284.422], "size": [85.133, 30] },
+    { "id": "osm-named-920093708", "code": "C3", "center": [370.58, 369.875], "size": [84.827, 27.554] },
+    { "id": "osm-named-1493791195", "code": "C7", "center": [-153.174, 259.098] },
+    { "id": "place-02", "code": "gate", "center": [-350.32, 351.703] }
+  ],
+  "landmarks": [
+    { "code": "deck", "center": [281, 273] },
+    { "code": "bridge", "center": [-12, 353] }
   ]
 }

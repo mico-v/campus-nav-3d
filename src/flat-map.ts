@@ -81,11 +81,12 @@ app.innerHTML = `
         const [x, z] = b.position
         if (shihu && pointOnly(b)) return `<g data-place="${i}"><title>${esc(b.name)} · 位置待核</title><circle cx="${x}" cy="${z}" r="4"/></g>`
         if (b.court) {
-          const { wings, spine } = b.court
+          const { wings, spine, overhead } = b.court
           return `<g data-place="${i}" class="teaching-court" data-category="academic"><title>${esc(b.name)}</title>
             <polygon class="gallery" points="${coords(b.footprint!)}"/>
             ${wings.map(row => `<polygon points="${coords(row)}"/>`).join('')}
-            <polygon class="spine" points="${coords(spine)}"/></g>`
+            <polygon class="spine" points="${coords(spine)}"/>
+            ${overhead ? '<polygon class="overhead" points="'+coords(overhead)+'"><title>楼内短廊 · 首层架空</title></polygon>' : ''}</g>`
         }
         const plan = b.west
         const details = plan?.kind==='dining'

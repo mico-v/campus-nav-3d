@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { describe, expect, it } from 'vitest'
-import { Raycaster, Vector3 } from 'three'
+import { Group, Raycaster, Vector3 } from 'three'
+import { configureDetail, displayDetail, surveyLandmarks } from '../src/scene/shihu-detail'
+import { exterior } from '../src/data/shihu'
+import { buildWaters } from '../src/scene/builders'
 import { loadMapCampus } from '../src/map-campus'
 import dims from '../src/data/teaching-courts.json'
 import { indoorDraft } from '../src/navigation/indoor-route'
@@ -40,7 +45,7 @@ describe('C4–C6 合院', () => {
     }
   })
 
-  it('leaves all six west ends separate at every height, including the roof', () => {
+  it('recesses upper entry galleries without adding a western inter-building link', () => {
     for (const b of group) {
       const z = b.position[1]
       for (const x of [dims.west+1, dims.west+6, dims.west+11]) {
@@ -48,6 +53,22 @@ describe('C4–C6 合院', () => {
           expect(hits(x,z+dz,50,49)).toHaveLength(0)
           expect(inside([x,z+dz],b.footprint!)).toBe(false)
         }
+      }
+      const gallery = b.court!.overhead
+      expect(!!gallery).toBe(b.court!.code !== 'C4')
+      if (gallery) {
+        const x = (gallery[0][0]+gallery[1][0])/2
+        expect(hits(x,z,6,5)).toHaveLength(0)
+        expect(inside([x,z],b.footprint!)).toBe(false)
+        for (const f of b.floors!.slice(1)) {
+          expect(hits(x,z,dims.storey*f.level+2,2).length).toBeGreaterThan(0)
+          expect(inside([x,z],f.footprint!)).toBe(true)
+          expect(inside(b.position,f.openings![0])).toBe(true)
+        }
+      }
+      for (const dz of [-44,44]) {
+        expect(hits(109,z+dz,50,49)).toHaveLength(0)
+        expect(hits(238,z+dz,50,31)).toHaveLength(0)
       }
       for (const f of b.floors!) {
         expect(inside([dims.west+5,z],f.footprint!)).toBe(false)
@@ -71,7 +92,8 @@ describe('C4–C6 合院', () => {
     for (const b of group) {
       for (const f of b.floors!) {
         const plan = resolveIndoorFloorPlan(data,index(b.id),f.level)!
-        expect(plan.plate).toEqual(b.footprint)
+        expect(plan.plate).toEqual(f.footprint)
+        expect(plan.openings).toEqual(f.openings)
         expect(plan.lowerSlabs).toHaveLength(f.level)
         for (const lower of plan.lowerSlabs) {
           expect(inside([dims.west+5,b.position[1]],lower.plate)).toBe(false)
@@ -93,5 +115,63 @@ describe('C4–C6 合院', () => {
         }
       }
     }
+  })
+})
+
+describe('实拍模型与远景切换', () => {
+  it('checks the exported Blender gallery heights, sightline and gap against the public map', async () => {
+    const loader = new GLTFLoader()
+    const models = await Promise.all(group.map(async b => {
+      const bytes = readFileSync('public/models/shihu/courts/'+b.court!.code.toLowerCase()+'.glb')
+      const {scene} = await loader.parseAsync(new Uint8Array(bytes).buffer,'')
+      scene.position.set(b.position[0],0,b.position[1])
+      scene.updateMatrixWorld(true)
+      return scene
+    }))
+    for (const [i,b] of group.entries()) {
+      const z = b.position[1]
+      const sightline = new Raycaster(new Vector3(55,3,z),new Vector3(1,0,0),0,168)
+      expect(sightline.intersectObjects(models)).toHaveLength(0)
+      const down = new Raycaster(new Vector3(106,50,z),new Vector3(0,-1,0),0,48)
+      const heights = down.intersectObjects(models).map(hit => hit.point.y)
+      for (let j=1;j<=dims.blocks[i].levels;j++) {
+        expect(heights.some(y => Math.abs(y-j*dims.storey)<.7)).toBe(!!b.court!.overhead)
+      }
+    }
+    for (const z of [220,310]) {
+      const down = new Raycaster(new Vector3(238,50,z),new Vector3(0,-1,0))
+      expect(down.intersectObjects(models)[0].point.y).toBeCloseTo(dims.sharedLevels*dims.storey+.51,1)
+      down.ray.origin.x = 106
+      expect(down.intersectObjects(models)).toHaveLength(0)
+    }
+  })
+
+  it('replaces the matched public shells only after their complete models arrive', () => {
+    for (const item of dims.frontages) {
+      const b = data.buildings[index(item.id)]
+      const mesh = new Group()
+      const shell = new Group()
+      mesh.add(shell)
+      configureDetail(mesh,exterior(b),exterior(b)!==b)
+      expect(mesh.userData.detailFile,item.code).toBe('shihu/courts/'+item.code.toLowerCase())
+      displayDetail(mesh,2)
+      expect(shell.visible).toBe(true)
+      const glb = new Group()
+      glb.name = 'campus-detail'
+      mesh.add(glb)
+      for (const lod of [2,1,0,1]) {
+        displayDetail(mesh,lod)
+        expect(shell.visible).toBe(lod===0)
+        expect(glb.visible).toBe(lod>0)
+      }
+    }
+  })
+
+  it('replaces only the avenue bridge rails and leaves the deck in place', () => {
+    const root = new Group()
+    root.add(...buildWaters(data))
+    const groups = surveyLandmarks(root,true,true)
+    expect(groups.map(g=>g.userData.detailFile)).toEqual(['shihu/courts/deck','shihu/courts/bridge'])
+    expect(groups[1].children.map(c=>c.userData.role)).toEqual(['bridge-rail','bridge-rail','bridge-post'])
   })
 })

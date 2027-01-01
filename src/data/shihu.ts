@@ -9,6 +9,12 @@ export const campusNames: Record<string, string> = {
 // A legacy estimated POI rectangle sits across the only mapped approach.
 // Keep the search entry, but do not present its placeholder as a real building.
 export function pointOnly(b: Building): boolean {
+  // C01 and C06 show department signs on larger facades. Suppress the
+  // old stand-alone boxes while the exact parent buildings are still unknown.
+  if (b.id === 'add-m1-07' && b.name === '地理科学与测绘工程学院' &&
+      JSON.stringify(b.footprint) === '[[167,433],[203,433],[203,457],[167,457]]') return true
+  if (b.id === 'add-m1-08' && b.name === '商学院' &&
+      JSON.stringify(b.footprint) === '[[289,427],[325,427],[325,451],[289,451]]') return true
   if (b.id === 'add-m1-09' && b.name === '外国语学院' &&
       JSON.stringify(b.footprint) === '[[216,259],[252,259],[252,283],[216,283]]') return true
   if (b.id === 'add-m1-02' && b.name === '足球场' &&

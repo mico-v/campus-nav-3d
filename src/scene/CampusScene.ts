@@ -9,7 +9,7 @@ import { campusStreets } from '../data/shihuGeometry'
 import { isLibraryPlan } from '../data/libraryPlan'
 import { exterior, pointOnly } from '../data/shihu'
 import { indoorDraft } from '../navigation/indoor-route'
-import { avenueLamps, configureDetail, updateDetail } from './shihu-detail'
+import { avenueLamps, configureDetail, surveyLandmarks, updateDetail } from './shihu-detail'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Building, CampusData } from '../data/campusData'
@@ -158,6 +158,7 @@ export class CampusScene {
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   private readonly highlightGroup = new THREE.Group()
   private readonly editorAidGroup = new THREE.Group()
+  private surveyObjects: THREE.Group[] = []
   private readonly buildingObjects = new Map<number, THREE.Group>()
   private readonly roadObjects = new Map<number, THREE.Group[]>()
   private readonly poiObjects = new Map<string, THREE.Group>()
@@ -555,6 +556,9 @@ export class CampusScene {
   private applyFlattenFactor(factor: number): void {
     if (factor === 1 && this.flattenCurrent !== 1 && this.keyLight.castShadow) this.renderer.shadowMap.needsUpdate = true
     this.flattenCurrent = factor
+    for (const group of this.surveyObjects) {
+      if (group.userData.detailFile.endsWith('/deck')) group.visible = factor === 1
+    }
     const activeIndoorIdx = this.indoorState?.buildingIndex ?? -1
     this.buildingObjects.forEach((group, idx) => {
       if (idx === activeIndoorIdx) {
@@ -629,6 +633,13 @@ export class CampusScene {
     const roomMeshes = this.indoorCutaway?.roomMeshes ?? []
     this.clickableObjects.length = 0
     this.clickableObjects.push(...roomMeshes, ...this.baseClickableObjects)
+    // Three raycasts hidden objects too. Register just the visible LOD.
+    for (const [index,group] of this.buildingObjects) {
+      if (!group.userData.replacesShell || index === this.indoorState?.buildingIndex) continue
+      for (const child of group.children) child.traverseVisible(o => {
+        if (o instanceof THREE.Mesh) this.clickableObjects.push(o)
+      })
+    }
   }
 
   setEditorEditMode(enabled: boolean): void {
@@ -812,6 +823,7 @@ export class CampusScene {
     this.labels.length = 0
     this.buildingLabels = []
     this.buildingObjects.clear()
+    this.surveyObjects = []
     this.roadObjects.clear()
     this.poiObjects.clear()
     this.editorPreviewBase = null
@@ -906,7 +918,7 @@ export class CampusScene {
           mesh.userData.detailFile = 'tianping/' + b.id.slice(3)
           mesh.userData.detailScale = 1
         }
-        if (display && !b.court) configureDetail(mesh,model,shell !== b)
+        if (display && !b.court) configureDetail(mesh,model,shell !== b,this.theme === 'dark')
         if (!custom && (display || this.tianpingMap) && !mesh.userData.detailFile) {
           const relief = architecturalRelief(model, this.theme === 'dark')
           if (relief) mesh.add(relief)
@@ -918,12 +930,16 @@ export class CampusScene {
             child.receiveShadow = child.castShadow || child.userData.role === 'building-relief'
           }
           child.userData = { ...child.userData, kind: 'building', index }
-          if (child instanceof THREE.Mesh) this.baseClickableObjects.push(child)
+          if (child instanceof THREE.Mesh && !mesh.userData.replacesShell) this.baseClickableObjects.push(child)
         })
         this.campusGroup.add(mesh)
       })
       if (this.shihuMap || this.tianpingMap) this.campusGroup.add(aprons(this.data.buildings,this.theme === 'dark'))
       this.buildBuildingRoofLabels()
+    }
+    if (this.shihuMap && this.data.buildings.some(b => b.court)) {
+      this.surveyObjects = surveyLandmarks(this.campusGroup,
+        this.displayOptions.showBuildings !== false, this.displayOptions.showWater !== false)
     }
     if (this.displayOptions.showPois !== false) {
       const { objects, labels } = buildPois({ ...this.data, pois: visiblePois(this.data, true) }, this.labelLayer, this.theme)
@@ -1246,6 +1262,7 @@ export class CampusScene {
   // Start within the teaching quarter. The full-campus command still frames
   // every district, and the editor retains its original camera.
   setHomeCamera(options?: CameraMotionOptions): void {
+    this.controls.maxPolarAngle = Math.PI / 2.06
     if (this.tianpingMap) {
       const target = new THREE.Vector3(-63, 8, 4)
       const offset = new THREE.Vector3(-.5, .63, .86).normalize().multiplyScalar(this.camera.aspect < 1 ? 245 : 355)
@@ -1258,10 +1275,10 @@ export class CampusScene {
     const [x,z] = anchor.position
     const portrait = this.camera.aspect < 1
     const target = anchor.court
-      ? new THREE.Vector3(x-(portrait ? 3 : 39), 15, z+4)
+      ? new THREE.Vector3(x+(portrait ? -3 : 2), 15, z+4)
       : new THREE.Vector3(x+6, 15, z+(portrait ? 19 : 6))
     const offset = anchor.court
-      ? new THREE.Vector3(portrait ? -.17 : -.38,1.45,1).normalize().multiplyScalar(portrait ? 365 : 428)
+      ? new THREE.Vector3(portrait ? -.17 : -.38,1.45,1).normalize().multiplyScalar(portrait ? 365 : 480)
       : new THREE.Vector3(.53,.54,.81).normalize().multiplyScalar(portrait ? 319 : 478)
     this.controls.maxDistance = Math.max(4200, this.campusSize * 3)
     this.camera.far = this.controls.maxDistance + this.campusSize
@@ -1367,6 +1384,24 @@ export class CampusScene {
     return diff(candA, curAz) <= diff(candB, curAz) ? candA : candB
   }
 
+  // Public station links use only the surveyed directions. These camera
+  // coordinates are local to the illustration and are never GPS readings.
+  focusSurveyShot(station: string): void {
+    if (!this.shihuMap || !this.data.buildings.some(b => b.court)) return
+    const views: Record<string, number[]> = {
+      A07: [39,4,353, 126,20,353],
+      B11: [43,4,265, 120,15,265],
+      B04: [206,4,309, 244,10,309],
+      C01: [252,4,112, 310,14,202],
+      ABC: this.compactMap ? [199,492,552, 246,12,265] : [26,328,608, 192,12,261],
+    }
+    if (!Object.hasOwn(views,station)) return
+    const [x,y,z,u,v,w] = views[station]
+    this.controls.maxPolarAngle = Math.PI/2 + .2
+    this.controls.minDistance = 8
+    this.flyTo(new THREE.Vector3(x,y,z),new THREE.Vector3(u,v,w),{ animate:false })
+  }
+
   focusBuilding(index: number, options?: CameraMotionOptions): void {
     const b = this.data.buildings[index]
     if (!b) return
@@ -1374,7 +1409,8 @@ export class CampusScene {
     const [cx,cz] = b.west?.kind === 'dining' ? b.west.center : b.position
     const target = new THREE.Vector3(cx, Math.max(5, visibleHeight * .45), cz)
     const footprintSize = Math.max(b.size[0], b.size[1])
-    const dist = b.court ? (this.compactMap ? 296 : 330)
+    const eastWing = this.shihuMap && /^C[123]$/.test(b.surveyCode ?? '')
+    const dist = eastWing ? (this.compactMap ? 171 : 204) : b.court ? (this.compactMap ? 296 : 330)
       : this.shihuMap || this.tianpingMap
       ? Math.max(this.tianpingMap ? 84 : 62, footprintSize * (this.compactMap ? 1.56 : 1.38) + b.height * .6)
       : Math.min(340, Math.max(46, footprintSize * 1.45 + b.height * 2.15))
@@ -1382,14 +1418,15 @@ export class CampusScene {
     this.controls.maxDistance = Math.max(this.controls.maxDistance, dist * 4, 1800)
     this.controls.maxPolarAngle = Math.PI / 2.06
 
-    const azimuth = b.court ? (b.court.code === 'C6' ? 2.78 : 2.47)
+    const azimuth = eastWing ? (b.surveyCode === 'C3' ? .77 : 2.53)
+      : b.court ? (b.court.code === 'C6' ? 2.78 : 2.47)
       : b.west?.kind==='stand' ? -.22
       : b.west?.kind==='dining' ? 1.48
       : b.west?.kind==='arcade' ? (b.west.cluster===1 ? Math.PI-.26 : .26)
       : this.tianpingMap && b.id === 'tp-library' ? 2.72 : this.shihuMap && b.id === 'place-05'
       ? 1.04
       : this.buildingAzimuth(b) - (this.shihuMap ? .34 : 0)
-    const pitchRad = ((b.court ? (b.court.code === 'C6' ? 34 : 48) : b.west?.kind==='dining' ? 19 : b.west ? 33 : this.shihuMap ? 25 : 39) * Math.PI) / 180
+    const pitchRad = ((eastWing ? 32 : b.court ? (b.court.code === 'C6' ? 34 : 48) : b.west?.kind==='dining' ? 19 : b.west ? 33 : this.shihuMap ? 25 : 39) * Math.PI) / 180
     const horiz = Math.cos(pitchRad) * dist
     const vert = Math.sin(pitchRad) * dist
     const pos = new THREE.Vector3(
@@ -1505,13 +1542,27 @@ export class CampusScene {
     return active
   }
 
+  private readonly onDetailChange = () => {
+    this.syncClickableObjects()
+    this.updateBuildingSelection()
+    if (this.keyLight.castShadow) this.renderer.shadowMap.needsUpdate = true
+    this.onFrameRequest?.()
+  }
+
   render(_elapsed: number): void {
     const started = this.metrics.begin()
     const animating = this.stepAnimations()
     this.controls.update()
+    if (this.controls.maxPolarAngle > Math.PI/2 && this.camera.position.y < 1.5) {
+      this.camera.position.y = 1.5
+      this.camera.lookAt(this.controls.target)
+    }
     if (this.displayOptions.showEditorAids === false) {
       for (const group of this.buildingObjects.values()) {
-        if (group.visible) updateDetail(group,this.camera,() => this.onFrameRequest?.())
+        if (group.visible) updateDetail(group,this.camera,this.onDetailChange)
+      }
+      for (const group of this.surveyObjects) {
+        if (group.visible) updateDetail(group,this.camera,this.onDetailChange)
       }
     }
     const fog = this.scene.fog
@@ -1560,7 +1611,11 @@ export class CampusScene {
     const w = this.host.clientWidth
     const h = this.host.clientHeight
     if (!w || !h) return
-    const showAll = this.displayOptions.showLabels !== false
+    // At a street-level photo angle the roofs behind the facade project
+    // onto its windows. Show the signage in the model until the camera rises.
+    const lowView = this.shihuMap && !this.indoorState && this.camera.position.y < 14 &&
+      this.controls.target.y > this.camera.position.y
+    const showAll = this.displayOptions.showLabels !== false && !lowView
     const distance = this.camera.position.distanceTo(this.controls.target)
     const level = poiDisplayLevel(distance, this.campusSize)
     const fovRad = (this.camera.fov * Math.PI) / 180

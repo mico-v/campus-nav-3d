@@ -4,13 +4,13 @@
 
 ## 1. 先确定要改哪一层
 
-以石湖 C4 为例。点击楼时命中的是 Three.js 根据轮廓生成的外壳。贴在壳外的玻璃塔、楼号、雨棚、柱子和屋面设备来自 Blender。点「看楼层」时，程序隐藏整楼，读取所选楼层的平面并单独绘制房间。导航另外读取路网和门点。改雨棚大小不影响路线。
+以石湖 C6 为例。打开地图先显示可点选的 Three.js 简模。走近后，Blender 整栋模型加载成功，显示和拾取一起切换。点「看楼层」时，程序隐藏整楼，读取所选楼层的平面并单独绘制房间。导航另外读取路网和门点。改雨棚大小不影响路线。
 
 | 看到的问题 | 从哪里改 | 容易混淆的地方 |
 | --- | --- | --- |
 | 建筑位置、方向、道路或水体不对 | 校区的 `campus.json`，见下方数据表 | 不要直接平移 GLB 去补偿底图偏移 |
 | 普通楼过于平整 | [buildingModel.ts](../src/scene/buildingModel.ts) 的 `addFacadeDetail`、`addEntrance`、`addRoof` | 通用改动会影响多栋楼 |
-| 石湖 C4–C6 | [合院尺寸](../src/data/teaching-courts.json) 与 [合院细节](../scripts/shihu-courts.py) | 公开静态地图采用东侧通廊，西端敞开 |
+| 石湖二号门至 C 组团 | [合院尺寸](../src/data/teaching-courts.json) 与 [合院细节](../scripts/shihu-courts.py) | 首层从西侧敞开。C5 和 C6 院口有楼内短廊，跨楼长廊在东侧 |
 | 图书馆及旧底图立面和设备 | [Blender 生成脚本](../scripts/shihu-architecture.py) 和 [细节加载器](../src/scene/shihu-detail.ts) | 校门细节单独用 [Node 脚本](../scripts/shihu-models.mjs) 生成 |
 | 石湖画面太空或地标不突出 | [shihu-landscape.ts](../src/scene/shihu-landscape.ts) 的树阵、铺地、展示高度 | 展示高度不用于计算楼层标高 |
 | 初始视角、全图或楼名 | [CampusScene.ts](../src/scene/CampusScene.ts) 的 `setHomeCamera`、`setOverviewCamera`、`focusBuilding`、`updateLabels` 与 [map-labels.ts](../src/ui/map-labels.ts) | 楼名根据屋顶投影和屏幕可见高度缩放，远处缩写，近处补充层数 |
@@ -45,25 +45,32 @@
 
 [校区测试](../tests/campuses.test.ts) 在内存中将这个例子与一段道路加载，检查生成的路段和校园隔离。测试数据不会放进公开地图。
 
-## 3. 石湖 C4、C5、C6 合院
+## 3. 石湖二号门至 C 组团
 
-以北朝上的总图为准，右侧为东。按校内反馈，三栋各有南北两排，阳台面向内院。六排仅通过东侧长廊连接。西端不设跨廊、顶棚或贯通楼板，C6 的院口与二号门道路对齐。颜色、尺寸、楼层、连通高度、绿化及室内路径均为示意，仍需按现场资料校对。
+[楼群鸟瞰](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=ABC) · [C6 院口](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=A07) · [C5 院口](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=B11) · [楼间低廊](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=B04) · [北侧台阶](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=C01)
 
-1. [配置](../src/data/teaching-courts.json) 中的 `blocks` 由北至南排列。`axis` 是院落中心线的 Z 坐标，X 向东为正。东廊宽度为 `endDepth`。南北两条内阳台之间的净宽为 `courtRadius` 的两倍。连廊在一至三层贯通，四层仅保留 C4、C6 各自东端。变更楼层前先核对楼层数据和连接器。
-2. [平面和楼层](../src/data/teachingCourts.ts) 使用向西敞开的凹多边形，六排楼的西端彼此独立。三段东廊在楼间空隙的中线拼接。二维地图、Android、室内剖面和 [Three.js 主体](../src/scene/teachingCourts.ts) 共用同一组尺寸。调整位置时同步检查 [步道路口](../src/data/shihu-walks.ts)，特别是 `road-9` 与 C6 的轴线。
-3. 室内预览按教室所在排从西端进入，楼梯暂设在东侧。路线计算会检查连层关系、教室和内院。室外步行图仅到楼附近，楼间连廊不作为经核验的室外捷径。
-4. 只在打包的石湖公开地图应用这些示意修订。原校区包、编辑器和已保存的服务端数据保持独立。静态版请用 `npm run build` 和 `npm run preview` 验收。
+按 [A、B、C 取材记录](shihu-survey.md) 分开处理三种连接。下表是示意图的建模约定。楼间能否实际通行仍需现场核对。
 
-改尺寸或外墙细节后，在仓库根目录执行以下命令。Blender 输出 `public/models/shihu/courts/c4.glb`、`c5.glb` 和 `c6.glb`。三个文件只补充窗格、百叶、楼号等近景细节，基础模型在离线时也保留开口和连廊。
+| 结构 | 平面与高度 | 修改位置 |
+| --- | --- | --- |
+| C5、C6 院口短廊 | 西侧退进，首层敞开，上层在同一栋的南北两排之间横跨。C4 保留开口 | [尺寸](../src/data/teaching-courts.json) 的 `blocks[].link` 为东西边界，缺少证据时填 `null` |
+| C4–C6 楼间低廊 | 只跨东端两段楼间空隙。按下层架空、上层带盖、顶面设栏杆建模 | `east`、`endDepth` 和 `sharedLevels`，后者表示顶板相对首层的层高倍数 |
+| 中部高台与 C1–C3 | 南北两端的大台阶有照片依据。台面范围、三个接点、花池和铺地暂估 | [生成脚本](../scripts/shihu-courts.py) 的 `plaza`。在 Blender 中隐藏 `Deck` 集合可单看各楼 |
+
+1. [平面和楼层](../src/data/teachingCourts.ts) 以 `axis` 为院落中心线，X 向东、Z 向南。Blender 使用 `(X, -Z, 高度)`。坐标来自示意图，不能当作实测米数。C6 中轴与 `road-9` 一致。改动时同步检查 [步道路口](../src/data/shihu-walks.ts)。
+2. 首层楼板留出西侧通道，二层及以上从短廊内缘扣出天井。二维和 Android 的虚线表示上跨，首层没有墙。楼梯、房间和门点沿用草案。连廊和高台不加入寻路图。
+3. `frontages` 存放 C1–C3、C7 和校门的模型原点，`landmarks` 存放高台与石桥原点。Blender 场景按构件分组，网页副本按材质合批。[细节加载器](../src/scene/shihu-detail.ts) 在加载成功前保留简模，远景恢复简模。石桥只替换栏杆，桥面由道路生成。原校区包、编辑器与服务端数据保持独立。
+4. 在 Blender 4.3 下从根目录执行以下命令。首条会同时更新 `public/models/shihu/courts/` 中的十个 GLB，保存可编辑场景并渲染指定机位。只更新 GLB 时省略 `--` 及其后全部参数。生成中文标牌需要系统安装 `fonts-noto-cjk`，导出的标牌已转换为几何体。普通构建直接使用已提交的模型。
 
 ```sh
-blender -b -t 2 --python-exit-code 1 -P scripts/shihu-courts.py
+blender -b -t 2 --python-exit-code 1 -P scripts/shihu-courts.py -- --study artifacts/abc-study --render overview a07 b11 south
 npx vitest run tests/teaching-courts.test.ts tests/architecture.test.ts
-npm run build
 node android/tools/maps.mjs
+npm run build
+npm run preview
 ```
 
-[查看三栋合院](https://map.mioc.cc/demo.html?campus=shihu&view=3d) · [查看 C6 西入口](https://map.mioc.cc/demo.html?campus=shihu&view=3d&building=place-33) · [查看二号门步行线](https://map.mioc.cc/demo.html?campus=shihu&view=2d&from=place-02&to=place-33)
+在 Blender 的「复核机位」集合中选择相机，按 Ctrl + 小键盘 0 切换。场地集合只用于对照照片，正式地图仍使用原有道路、水系和绿化。手工修改场景后另存文件，重新运行脚本会覆盖输出目录里的同名文件。要保留修改，可将对应尺寸和构件回填脚本。
 
 ### 旧底图与图书馆的立面生成
 
