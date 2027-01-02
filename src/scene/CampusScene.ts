@@ -473,25 +473,15 @@ export class CampusScene {
       const animate = options?.animate ?? (this.onFrameRequest !== null)
       const pickedRoom = pickedRoomId ? plan.rooms.find((r) => r.id === pickedRoomId) : undefined
       const compact = this.compactMap
-      // The west recess has extra vertices. Their mean pulls the east
-      // classrooms off screen. Frame the complete outer rectangle instead.
-      const courtDistance = (width:number, depth:number) => {
-        const tanY = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
-        const fitWidth = width / (1.8 * tanY * this.camera.aspect)
-        const fitDepth = depth / (1.8 * tanY)
-        return Math.max(fitWidth,fitDepth,width) + depth * .4
-      }
       if (pickedRoom) {
         const ring = pickedRoom.polygon
-        const distance = plan.building.court?.garden
-          ? courtDistance(ring[2][0]-ring[0][0],ring[2][1]-ring[0][1])
-          : Math.max(24, Math.min(compact ? Infinity : 72, pickedRoom.spanMeters * 1.95))
         this.frameIndoorTarget(
           pickedRoom.center,
           plan.elevationY + 0.75,
-          distance,
+          Math.max(24, Math.min(compact ? Infinity : 72, pickedRoom.spanMeters * 1.95)),
           plan.principalAngleRad,
           { animate, durationMs: sameFloor ? 540 : 780 },
+          plan.building.court?.garden ? [ring[2][0]-ring[0][0],ring[2][1]-ring[0][1]] : undefined,
         )
       } else {
         const hall = plan.building.west?.kind === 'dining' ? plan.building.west : undefined
@@ -500,11 +490,11 @@ export class CampusScene {
         this.frameIndoorTarget(
           center,
           plan.elevationY + 0.5,
-          plan.building.court ? courtDistance(...plan.building.size)
-            : hall ? span*1.42 : isLibraryPlan(plan.building) ? span * (compact ? 1.35 : 1.1) : compact ? Math.max(40, span * 1.5)
+          hall ? span*1.42 : isLibraryPlan(plan.building) ? span * (compact ? 1.35 : 1.1) : compact ? Math.max(40, span * 1.5)
             : Math.min(180, Math.max(40, span * 1.08)),
           plan.principalAngleRad,
           { animate, durationMs: sameFloor ? 520 : 800 },
+          plan.building.court ? plan.building.size : undefined,
         )
       }
     }
@@ -523,6 +513,7 @@ export class CampusScene {
     distance: number,
     principalAngleRad: number,
     options: CameraMotionOptions,
+    courtSize?: [number,number],
   ): void {
     const target = new THREE.Vector3(center2D[0], Math.max(0, elevationY), center2D[1])
     const currentOffset = this.camera.position.clone().sub(this.controls.target)
@@ -535,6 +526,21 @@ export class CampusScene {
     // Match the directory's east-up convention. Camera looks from west to east.
     const azimuth = directory ? Math.PI : angleDiff(candA, currentAzimuth) <= angleDiff(candB, currentAzimuth) ? candA : candB
     const pitchRad = ((directory ? 66 : 46) * Math.PI) / 180
+    if (courtSize) {
+      // The canvas extends behind the desktop sidebar. Center the near edge
+      // of the long wings inside the unobstructed area, in either orientation.
+      const [width,depth] = courtSize
+      const inset = this.compactMap ? 0 : Math.max(0,...this.labelObstacles
+        .filter(o => o.height > this.host.clientHeight / 2 && o.x < this.host.clientWidth / 2)
+        .map(o => o.x + o.width / 2))
+      const left = Math.min(.5,inset / Math.max(1,this.host.clientWidth))
+      const tanY = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
+      const tanX = tanY * this.camera.aspect
+      const near = Math.max(width, width / (1.8 * tanX * (1-left)), depth / (1.8 * tanY))
+      distance = near + depth / 2 * Math.cos(pitchRad) + 4
+      target.x -= Math.sin(azimuth) * near * tanX * left
+      target.z += Math.cos(azimuth) * near * tanX * left
+    }
     const horiz = Math.cos(pitchRad) * distance
     const vert = Math.sin(pitchRad) * distance
 

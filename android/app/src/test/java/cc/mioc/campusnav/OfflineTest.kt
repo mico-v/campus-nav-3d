@@ -24,8 +24,23 @@ class OfflineTest {
         val campus = parseCampus(asset("shihu"))
         val group = listOf("place-03", "place-32", "place-33").map { id -> campus.places.single { it.id == id } }
         for (b in group) {
-            assertFalse(b.contains(b.center))
             val plan = b.court!!
+            if (b.id == "place-32") {
+                // C5's planted deck sits over a selectable garage, while the
+                // pedestrian route ends outside the west edge of the building.
+                assertEquals(4, plan.garden.size)
+                assertTrue(b.contains(b.center))
+                assertTrue(b.contains((plan.garden[0] + plan.garden[2]) / 2f))
+                assertNotNull(b.match("C5车库"))
+                assertNotNull(b.match("学思楼车库"))
+                assertNull(b.match("C5-101"))
+                val stop = parseWalk(asset("shihu/place-02"), b.id)!!.line.last()
+                assertFalse(b.contains(stop))
+                assertTrue(stop.x < b.outline.minOf { it.x })
+            } else {
+                assertTrue(plan.garden.isEmpty())
+                assertFalse(b.contains(b.center))
+            }
             assertEquals(2, plan.wings.size)
             for (wing in plan.wings) assertTrue(b.contains((wing[0] + wing[2]) / 2f))
         }

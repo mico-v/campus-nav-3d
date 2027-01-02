@@ -134,18 +134,22 @@ describe('CampusScene：深层放大、地面滑动、同场景 3D 剖切与日�
     const scene = new CampusScene(host, document.createElement('div'))
     scene.setDisplayOptions({ showEditorAids:false })
     scene.setData(data)
-    for (const [w,h] of [[952,788],[393,663],[320,470]]) {
+    const panel = document.createElement('aside')
+    panel.getBoundingClientRect = () => new DOMRect(10,60,320,648)
+    for (const [w,h] of [[1280,880],[1000,800],[393,663],[320,470]]) {
       Object.defineProperty(host,'clientWidth',{value:w,configurable:true})
       Object.defineProperty(host,'clientHeight',{value:h,configurable:true})
-      scene.resize()
+      const desktop = w >= 960
+      scene.resize(...(desktop ? [panel] : []))
       for (const level of [0,1,2]) {
         const plan = resolveIndoorFloorPlan(data,idx,level)!
         scene.setIndoorView(idx,level,null,{animate:false,focus:true})
         scene.camera.updateMatrixWorld(true)
-        expect(scene.controls.target.x).toBeCloseTo(plan.building.position[0],2)
+        if (!desktop) expect(scene.controls.target.x).toBeCloseTo(plan.building.position[0],2)
         for (const [x,z] of plan.plate) {
           const p = new THREE.Vector3(x,plan.elevationY,z).project(scene.camera)
           expect(Math.max(Math.abs(p.x),Math.abs(p.y))).toBeLessThan(.96)
+          if (desktop) expect((p.x+1)*w/2).toBeGreaterThan(330)
         }
       }
     }
