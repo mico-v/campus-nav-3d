@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f8faf7">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:,">
+  <title>石湖取景器 · 校园实景采集</title>
+</head>
+<body>
+<svg aria-hidden="true" style="display:none">
+  <symbol id="lens" viewBox="0 0 24 24"><path d="M8 6l2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="picture" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></symbol>
+  <symbol id="direction" viewBox="0 0 24 24"><path d="M3 11l18-8-8 18-2-8z"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M14 5l-7 7 7 7"/></symbol>
+</svg>
+<header>
+  <a id="guide" href="./survey/index.html"><svg><use href="#back"/></svg>手册</a>
+  <h1>石湖取景器</h1>
+  <button id="album"><svg><use href="#picture"/></svg>照片 <span id="count">0</span></button>
+</header>
+<main>
+  <section id="stage" aria-label="站位地图与取景">
+    <div id="map-panel">
+      <svg id="map" aria-label="校园图，向上为北，点按标记，拖动或双指缩放">
+        <g></g>
+        <g id="suggestion" style="display:none"><circle r="15" stroke="#23635d" stroke-dasharray="4 3" stroke-width="2" fill="#fff" fill-opacity=".8"/><path d="M0 -25L-7 -12H7Z" fill="#23635d"/></g>
+        <line id="target-line" stroke="#ba4516" stroke-width="2" stroke-dasharray="5 5"/>
+        <circle id="target-dot" r="6" fill="#da5317" stroke="white" stroke-width="2"/>
+        <g id="marker" style="display:none">
+          <g id="ray"><path d="M0 0L-39 -81Q0 -98 39 -81Z" fill="#ff7e35" opacity=".38"/>
+            <path d="M0 -46L-11 -16L0 -20L11 -16Z" stroke="white" stroke-width="2" fill="#de591b" stroke-linejoin="round"/></g>
+          <circle r="11" fill="#095f58" stroke="#fff" stroke-width="3"/><circle r="3" fill="white"/>
+        </g>
+      </svg>
+      <div id="mode" class="pill">
+        <button id="pin" aria-pressed="true">站位</button><button id="aim" aria-pressed="false">朝向</button>
+      </div>
+      <div class="north">北<i></i></div>
+      <div class="tools"><button id="zoom-in" aria-label="放大">＋</button><button id="zoom-out" aria-label="缩小">−</button><button id="fit" aria-label="回到站位">⛶</button></div>
+      <div id="hint"></div>
+      <a class="credit" target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">示意图 © OpenStreetMap</a>
+    </div>
+    <div id="media" hidden>
+      <video muted playsinline autoplay></video><img id="full" hidden alt="已拍照片">
+      <div class="reticle" hidden></div>
+      <span id="live-mark" hidden></span>
+      <button id="stop">退出相机</button>
+    </div>
+    <button id="switch-view" hidden>看地图</button>
+  </section>
+  <section id="card" aria-label="拍摄信息">
+    <div class="readings">
+      <div><span id="gps-title">定位精度</span><strong id="gps">未开启</strong></div>
+      <div><span id="direction-title">镜头朝向</span><strong id="heading">待记录</strong></div>
+      <div><span id="position-title">地图站位</span><strong id="position">未标记</strong></div>
+    </div>
+    <div class="details">
+      <p id="notice" role="status" hidden></p>
+      <div class="fields">
+        <label>取材点<select id="station" aria-label="取材点"><option value="">自由拍摄</option></select></label>
+        <label>所在楼层<select id="floor" aria-label="所在楼层"><option value="">未填写</option><option>室外</option><option>B1</option></select></label>
+      </div>
+      <div id="recommended" hidden><span id="plan"></span><button id="use-plan">标在此处</button></div>
+      <div id="corrections">
+        <label for="degrees">手动朝向</label>
+        <input id="degrees" type="number" min="0" max="359" step="1" inputmode="numeric" placeholder="0–359" aria-label="手动朝向角度">°
+        <button id="auto">恢复自动</button><button id="clear-pin">清除站位</button>
+      </div>
+      <label>拍摄对象或备注<input type="text" id="note" maxlength="500" placeholder="如 C5 二楼东侧门厅，朝向楼梯"></label>
+      <label id="permission" class="check"><input type="checkbox" id="sensors" checked>拍摄时使用手机定位与指南针</label>
+      <p id="privacy">照片和位置仅保存在本机浏览器。校园图尚未与 GPS 对齐，楼内建议手动标记。拍完请及时导出备份。</p>
+      <p id="record" hidden></p>
+      <button id="help">如何记录站位和朝向？</button>
+    </div>
+    <div id="controls">
+      <div id="idle"><button id="import"><svg><use href="#picture"/></svg>导入照片</button><button id="start" class="primary"><svg><use href="#lens"/></svg>开启相机</button></div>
+      <div id="live" hidden><button id="recent">已拍照片</button><button id="shutter" disabled aria-label="拍照并保存"><i></i></button><button id="finish">完成</button></div>
+      <div id="edit" hidden><button id="cancel">取消</button><button id="remove">删除</button><button id="save" class="primary">保存修改</button></div>
+    </div>
+  </section>
+</main>
+<input type="file" accept="image/*" id="file" hidden>
+<dialog id="library">
+  <div class="bar"><h2>本机照片</h2><button data-close>关闭</button></div>
+  <div id="items"></div>
+  <div class="export">
+    <p id="summary"></p>
+    <div class="row"><button id="all">全选</button><button class="primary" id="pack">打包导出</button></div>
+    <div class="row" id="ready" hidden><a id="download" class="primary">下载 ZIP</a><button id="share" hidden>分享</button></div>
+  </div>
+</dialog>
+<dialog id="manual">
+  <div class="bar"><h2>现场怎么拍</h2><button data-close>关闭</button></div>
+  <article>
+    <h3>01　先标你站的地方</h3><p>在地图上点脚下的位置，再点镜头正对的目标。橙色箭头指向拍摄方向。图上方为北，向东是 90°。虚线圆是手册建议点，点「标在此处」才能作为站位。</p>
+    <h3>02　对准后按快门</h3><p>用系统浏览器打开并允许相机。如果允许定位和指南针，等定位稳定，手机竖起对准目标后按快门。手机平放、室内磁干扰、系统限制都会影响读数。手动方向优先，点「恢复自动」取消覆盖。</p>
+    <p>连拍保留站位、楼层和手动方向。换位置或转身后记得改标。未标的位置不会从 GPS 猜测。用相册导入时只读原图的拍摄数据，不使用导入时的手机位置。</p>
+    <h3>03　在「照片」里检查并导出</h3><p>点缩略图可以补标。勾选后打包，把 ZIP 私下发给建模者。里面有照片、经纬度、朝向和站位图，导入的原图还可能含其他 EXIF 信息。仅在允许拍摄的地点使用，避免拍摄人脸、证件或车牌。</p>
+    <p>关闭隐私窗口、清理网站数据或设备空间不足都可能丢失记录。请及时下载备份。网页拍的照片不自动写入系统相册。</p>
+    <p>网页相机从取景画面保存 JPEG。拍门牌等小字，可以用系统相机拍原图再导入。请在同一浏览器操作。</p>
+    <p><a href="https://github.com/mico-v/campus-nav-3d" target="_blank" rel="noopener">项目源码</a> <a href="./survey/capture-licenses.txt" target="_blank" rel="noopener">第三方许可</a></p>
+  </article>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script vite-ignore src="./survey/shihu.js"></script>
+<script vite-ignore src="./survey/map.js"></script>
+<script type="module" src="./src/capture/main.ts"></script>
+</body>
+</html>

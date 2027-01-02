@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f9faf6">
 <link rel="icon" href="data:,">
 <title>石湖校区 · 实景拍摄手册</title>
-<link rel="stylesheet" href="./survey.css">
+<link rel="stylesheet" href="./survey.css?v=2">
 </head>
 <body>
 <header>
@@ -29,6 +29,7 @@
       <div class="eyebrow"><strong id="id"></strong><span id="state"></span><span id="count"></span></div>
       <div class="headline"><h1 id="where"></h1><span id="heading"></span></div>
       <div id="subject"></div>
+      <a id="camera" href="../capture.html">拍照并记录站位 →</a>
       <div id="shot"></div>
       <label for="files">照片编号 <small>可以填原文件名范围</small></label>
       <input id="files" autocomplete="off" maxlength="280" placeholder="例如 IMG_4120–4125">
@@ -36,7 +37,7 @@
       <textarea id="memo" rows="2" maxlength="1000" placeholder="例如 现场向南挪了几步，实际镜头朝东北"></textarea>
       <div id="roads"></div>
       <div class="tip"><b>本区拍摄顺序</b><p id="way"></p><p id="tip"></p></div>
-      <p class="caution">只在允许拍摄的公共步行区域停留。道路中心、临水点均请移到安全侧。站位与箭头仅作示意，按地标找方向。照片留在手机里，手册仅存编号和备注。换设备前请导出。</p>
+      <p class="caution">只在允许拍摄的公共步行区域停留。道路中心、临水点均请移到安全侧。站位与箭头仅作示意，按地标找方向。手册只存进度和备注。使用取景器拍的照片请到「照片」单独导出 ZIP。</p>
     </div>
     <footer><button id="prev" aria-label="上一点">‹</button><button id="skip">待补</button><button class="primary" id="done">已拍，下一点</button><button id="next" aria-label="下一点">›</button></footer>
   </section>
@@ -47,6 +48,7 @@
 </dialog>
 <template id="manual">
  <article>
+ <h2>记录每张照片</h2><p>选好点位后点「拍照并记录站位」，用手机浏览器打开。站位和方向可点图校正。拍完在取景器的「照片」中导出 ZIP，手册的「导出记录」仅含进度表。</p>
  <h2>先拍 A 区，再校准</h2>
  <p>从二号门到 C6，先完成 A01–A08。每点拍 3 到 5 张，按顺序约 24 到 40 张。拿这组核对开口、路轴与比例后，再分区补拍。</p>
  <h2>看懂箭头</h2>
@@ -67,6 +69,6 @@
 <div id="notice" role="status"></div>
 <script src="./shihu.js"></script>
 <script src="./map.js"></script>
-<script src="./survey.js"></script>
+<script src="./survey.js?v=2"></script>
 </body>
 </html>

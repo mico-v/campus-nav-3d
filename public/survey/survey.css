@@ -105,3 +105,6 @@ article p{margin:0 0 12px}
  footer button{padding:4px 6px;font-size:13px}
  #prev,#next{width:32px}
 }
+
+#camera {display:flex;align-items:center;justify-content:center;min-height:44px;
+  border-radius:11px;background:var(--teal);color:white;font-weight:700;text-decoration:none;margin:8px 0}

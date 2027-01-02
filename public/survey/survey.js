@@ -60,6 +60,7 @@
     }
     if(!same){zoom=1;pan=[0,0];road=-1}
     $('choose').textContent=group.key+' · '+group.name
+    $('camera').href='../capture.html?station='+p.id
     $('id').textContent=p.id
     $('heading').textContent='朝'+dir(p)+' '+['↑','↗','→','↘','↓','↙','←','↖'][M.bearing(p)/45]
     $('where').textContent=p.loc

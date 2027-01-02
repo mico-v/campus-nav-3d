@@ -11,6 +11,7 @@
     "verify:nav": "node scripts/verify-nav.mjs",
     "verify:mobile-map": "node scripts/verify-mobile-map.mjs",
     "verify:shihu": "node scripts/verify-shihu.mjs",
+    "verify:capture": "node scripts/verify-capture.mjs",
     "verify:survey": "node scripts/verify-survey.mjs",
     "verify:campuses": "node scripts/verify-campuses.mjs",
     "validate:tianping": "node --experimental-strip-types packages/campus-cli/src/main.ts validate packs/usts-tianping-campus",
@@ -36,6 +37,8 @@
     "vitest": "^4.1.8"
   },
   "dependencies": {
+    "exifr": "7.1.3",
+    "fflate": "0.8.2",
     "three": "^0.183.2"
   },
   "license": "AGPL-3.0-only"
