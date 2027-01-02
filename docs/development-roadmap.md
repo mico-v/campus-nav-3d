@@ -61,8 +61,8 @@
 | 范围 | 实现和验收入口 |
 | --- | --- |
 | 坐标与室外路线 | 35 个 OSM 对照点，保留旧坐标。步行路段支持投影接入。用二号门到 C4、教学2楼到教学3楼、途经 C5 三条路线回归 |
-| 外观 | 二号门至 C 组团按 A、B、C 三区实拍重建，保留编辑器原图。楼间高台接点为推测。浏览 `demo.html?view=3d&building=place-03` |
+| 外观 | 二号门至 C 组团按 A、B、C 三区实拍重建，保留编辑器原图。南北两处台阶分开，横廊接点暂估。浏览 `demo.html?view=3d&building=place-03` |
 | 手机步行 | `demo.html?view=2d&from=place-02&to=place-03&q=C4-302`。切换步骤、复制链接、修改路线和添加途经点。切换视图保留步行步骤 |
-| 室内 | 共八栋室内样板。C4、C5、C6 可从室外结果进入推测预览，检查各层楼梯、走廊、教室门边。三维示例 `demo.html?view=3d&building=place-03&level=2&draftRoom=c4-302` |
+| 室内 | 共八栋室内样板。C4、C6 可预览推测的教室路线。C5 可看车库和阶梯教室，步行引导止于楼外。三维示例 `demo.html?view=3d&building=place-03&level=2&draftRoom=c4-302` |
 
 验收使用 `npm run build`、`npm test`、`npm run validate:pack`、`npm run verify:shihu`。指定本地 Chromium 时设置 `CAMPUS_CHROME_EXECUTABLE`，指定截图目录时设置 `CAMPUS_SCREENSHOTS`。只验证软件行为，后续仍需在手机真机测试帧率、实走两片区路线、复核楼门与每层门牌。

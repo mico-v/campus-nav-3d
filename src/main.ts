@@ -834,6 +834,13 @@ function syncUi(): void {
   const activeFloor = indoorBuilding?.floors?.find(f => f.level === indoorLevel)
   const room = activeFloor?.rooms?.find(r => r.id === activeRoomId)
   const title = room?.name || (sel?.kind === 'poi' ? detailSubtitle.textContent : indoorBuilding?.name) || ''
+  const overview = !!activeFloor && !!indoorBuilding?.court && (!room || !!indoorBuilding.court.garden)
+  detailCard.classList.toggle('floor-overview', overview)
+  if (overview) {
+    detailTitle.textContent = title
+    detailSubtitle.textContent = (activeFloor.name || (activeFloor.level+1)+'F') + ' · ' +
+      (indoorBuilding.court?.garden && activeFloor.level === 0 ? '车库 · 车位示意' : '室内布局及房号暂估')
+  }
   placeName.textContent = title
   placeContext.textContent = [
     room && indoorBuilding?.name,

@@ -1,3 +1,4 @@
+import courts from './data/teaching-courts.json'
 import { groundRings, parcelHost, standEdge } from './data/shihuWest'
 import { guidePlayer, turnIcon } from './ui/guide-player'
 import { buildingCaption } from './ui/map-labels'
@@ -41,6 +42,18 @@ const fieldShapes = data.fields.map(f => {
   })
   return `<g class="sports-plan">${surfaces.join('')}<path d="${plan.lines.map(line => 'M'+coords(line)).join(' ')}"/></g>`
 }).join('')
+// These surveyed stairs are landmarks only. Deliberately leave the space
+// between them blank and keep unconfirmed bridge connections off the road map.
+const stairShapes = shihu && data.buildings.some(b => b.court) ? courts.landings.map(landing => {
+  const { side, north, south } = landing
+  const width = courts.landingWidth
+  const x = courts.landmarks.find(l => l.code === 'deck')!.center[0]-width/2
+  const steps = Array.from({length:7}, (_,i) => {
+    const y = (side < 0 ? north : south)+side*(i+1)*3
+    return 'M'+(x+3)+','+y+'h'+(width-6)
+  }).join('')
+  return `<rect x="${x}" y="${north}" width="${width}" height="${south-north}"/><path d="${steps}"/>`
+}).join('') : ''
 const allPoints = data.buildings.flatMap((b) => b.footprint?.length ? b.footprint : [b.position])
   .concat(data.roads.flatMap((r) => r.points))
 const fit = (points: GuidePoint[], minimum = 180): Box => {
@@ -76,15 +89,17 @@ app.innerHTML = `
       <g class="flat-field">${fieldShapes}</g>
       <g class="flat-trees">${data.trees.map(t => `<circle cx="${t[0]}" cy="${t[1]}" r="3.2"/>`).join('')}</g>
       <g class="flat-roads">${streets.map(r => `<polyline stroke-width="${round(r.width)}" points="${coords(r.points)}"/>`).join('')}</g>
+      <g class="flat-landings" pointer-events="none">${stairShapes}</g>
       <g class="flat-buildings">${data.buildings.map((original, i) => {
         const b = shihu ? exterior(original) : original
         const [x, z] = b.position
         if (shihu && pointOnly(b)) return `<g data-place="${i}"><title>${esc(b.name)} · 位置待核</title><circle cx="${x}" cy="${z}" r="4"/></g>`
         if (b.court) {
-          const { wings, spine, overhead } = b.court
+          const { wings, spine, overhead, garden } = b.court
           return `<g data-place="${i}" class="teaching-court" data-category="academic"><title>${esc(b.name)}</title>
             <polygon class="gallery" points="${coords(b.footprint!)}"/>
             ${wings.map(row => `<polygon points="${coords(row)}"/>`).join('')}
+            ${garden ? '<polygon class="court-garden" points="'+coords(garden)+'"><title>二层花池 · 下方为车库</title></polygon>' : ''}
             <polygon class="spine" points="${coords(spine)}"/>
             ${overhead ? '<polygon class="overhead" points="'+coords(overhead)+'"><title>楼内短廊 · 首层架空</title></polygon>' : ''}</g>`
         }

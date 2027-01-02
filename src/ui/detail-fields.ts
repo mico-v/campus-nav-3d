@@ -65,7 +65,7 @@ function entranceLevelOf(building: Building, levels: IndoorLevelOption[]): numbe
   if (entrance && typeof entrance.level === 'number' && levels.some((level) => level.level === entrance.level)) {
     return entrance.level
   }
-  if (isLibraryPlan(building)) return null
+  if (isLibraryPlan(building) || building.court?.garden) return null
   return levels.length ? levels[0].level : null
 }
 
@@ -84,6 +84,7 @@ function entranceOf(building: Building, levels: IndoorLevelOption[]): string {
     }
     if (parts.length) return parts.join(' · ')
   }
+  if (building.court?.garden) return '步行入口待核验'
   if (isLibraryPlan(building)) return '位置待核验'
   if (levels.length) return `${levels[0].label} · 室内入口`
   return FALLBACK.entrance

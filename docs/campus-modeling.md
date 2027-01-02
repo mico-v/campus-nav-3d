@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 建筑位置、方向、道路或水体不对 | 校区的 `campus.json`，见下方数据表 | 不要直接平移 GLB 去补偿底图偏移 |
 | 普通楼过于平整 | [buildingModel.ts](../src/scene/buildingModel.ts) 的 `addFacadeDetail`、`addEntrance`、`addRoof` | 通用改动会影响多栋楼 |
-| 石湖二号门至 C 组团 | [合院尺寸](../src/data/teaching-courts.json) 与 [合院细节](../scripts/shihu-courts.py) | 首层从西侧敞开。C5 和 C6 院口有楼内短廊，跨楼长廊在东侧 |
+| 石湖二号门至 C 组团 | [合院尺寸](../src/data/teaching-courts.json) 与 [合院细节](../scripts/shihu-courts.py) | C5 一层车库，楼上以阶梯教室为主。东侧有楼间低廊，南北台阶分开 |
 | 图书馆及旧底图立面和设备 | [Blender 生成脚本](../scripts/shihu-architecture.py) 和 [细节加载器](../src/scene/shihu-detail.ts) | 校门细节单独用 [Node 脚本](../scripts/shihu-models.mjs) 生成 |
 | 石湖画面太空或地标不突出 | [shihu-landscape.ts](../src/scene/shihu-landscape.ts) 的树阵、铺地、展示高度 | 展示高度不用于计算楼层标高 |
 | 初始视角、全图或楼名 | [CampusScene.ts](../src/scene/CampusScene.ts) 的 `setHomeCamera`、`setOverviewCamera`、`focusBuilding`、`updateLabels` 与 [map-labels.ts](../src/ui/map-labels.ts) | 楼名根据屋顶投影和屏幕可见高度缩放，远处缩写，近处补充层数 |
@@ -49,21 +49,24 @@
 
 [楼群鸟瞰](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=ABC) · [C6 院口](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=A07) · [C5 院口](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=B11) · [楼间低廊](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=B04) · [北侧台阶](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=C01)
 
+[南北平台](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=DECK) · [一层车库](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=C5G) · [二层花池](https://map.mioc.cc/demo.html?campus=shihu&view=3d&shot=C5F) · [阶梯教室剖面](https://map.mioc.cc/demo.html?campus=shihu&view=3d&building=place-32&level=1)
+
 按 [A、B、C 取材记录](shihu-survey.md) 分开处理三种连接。下表是示意图的建模约定。楼间能否实际通行仍需现场核对。
 
 | 结构 | 平面与高度 | 修改位置 |
 | --- | --- | --- |
 | C5、C6 院口短廊 | 西侧退进，首层敞开，上层在同一栋的南北两排之间横跨。C4 保留开口 | [尺寸](../src/data/teaching-courts.json) 的 `blocks[].link` 为东西边界，缺少证据时填 `null` |
 | C4–C6 楼间低廊 | 只跨东端两段楼间空隙。按下层架空、上层带盖、顶面设栏杆建模 | `east`、`endDepth` 和 `sharedLevels`，后者表示顶板相对首层的层高倍数 |
-| 中部高台与 C1–C3 | 南北两端的大台阶有照片依据。台面范围、三个接点、花池和铺地暂估 | [生成脚本](../scripts/shihu-courts.py) 的 `plaza`。在 Blender 中隐藏 `Deck` 集合可单看各楼 |
+| 两端台阶与横廊 | 南北平台各自止于栏杆，中央为院落。C5 侧画一段独立横廊，具体走向暂估 | `landings`、`landingWidth` 与 `crossing`。在 Blender 隐藏 `Deck` 集合可单看各楼 |
+| C5 | 首层柱网车库，二楼两排内廊间有长花池，两端留空，门厅挑空 | `lecture.garden` 控制花池两端，`lecture.bays` 同时生成网页楼层和 Blender 阶梯教室 |
 
 1. [平面和楼层](../src/data/teachingCourts.ts) 以 `axis` 为院落中心线，X 向东、Z 向南。Blender 使用 `(X, -Z, 高度)`。坐标来自示意图，不能当作实测米数。C6 中轴与 `road-9` 一致。改动时同步检查 [步道路口](../src/data/shihu-walks.ts)。
-2. 首层楼板留出西侧通道，二层及以上从短廊内缘扣出天井。二维和 Android 的虚线表示上跨，首层没有墙。楼梯、房间和门点沿用草案。连廊和高台不加入寻路图。
-3. `frontages` 存放 C1–C3、C7 和校门的模型原点，`landmarks` 存放高台与石桥原点。Blender 场景按构件分组，网页副本按材质合批。[细节加载器](../src/scene/shihu-detail.ts) 在加载成功前保留简模，远景恢复简模。石桥只替换栏杆，桥面由道路生成。原校区包、编辑器与服务端数据保持独立。
+2. C4、C6 保留室内预览。C5 的室外步行路线止于楼外，车库、台阶与楼间横廊均不进入路径规划。C5 房号、分间和车位仅示意。`bays` 的 `row` 为 -1 时表示北排，1 表示南排。`west`、`east` 使用原样板坐标，程序把整排投影到新楼翼。`lower` 为二楼房号，`upper` 为三楼房号。后者为 `null` 时三楼在此处开洞，可俯看下方阶梯教室。修改后同时检查网页三个楼层和 Blender 模型。
+3. `frontages` 存放 C1–C3、C7 和校门的模型原点，`landmarks` 存放独立平台组与石桥原点。Blender 场景按构件分组，网页副本按材质合批。[细节加载器](../src/scene/shihu-detail.ts) 在加载成功前保留简模，远景恢复简模。石桥只替换栏杆，桥面由道路生成。原校区包、编辑器与服务端数据保持独立。
 4. 在 Blender 4.3 下从根目录执行以下命令。首条会同时更新 `public/models/shihu/courts/` 中的十个 GLB，保存可编辑场景并渲染指定机位。只更新 GLB 时省略 `--` 及其后全部参数。生成中文标牌需要系统安装 `fonts-noto-cjk`，导出的标牌已转换为几何体。普通构建直接使用已提交的模型。
 
 ```sh
-blender -b -t 2 --python-exit-code 1 -P scripts/shihu-courts.py -- --study artifacts/abc-study --render overview a07 b11 south
+blender -b -t 2 --python-exit-code 1 -P scripts/shihu-courts.py -- --study artifacts/abc-study --render overview split garage garden lecture
 npx vitest run tests/teaching-courts.test.ts tests/architecture.test.ts
 node android/tools/maps.mjs
 npm run build

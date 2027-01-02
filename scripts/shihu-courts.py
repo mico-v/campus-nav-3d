@@ -303,19 +303,168 @@ def wing(block, side):
             sign('学行楼', west-1.66, z+6, h+1.5, 3.15, 'W', True)
     else:
         tower(end-6.7, z, 13, d, h+pitch, 1, levels)
-    if code == 'C5':
-        box('stone', west, axis+side*18.8, 8, 7, 9, 16)
-        box('glass', west-3.53, axis+side*18, 11, .2, 4.6, 4.4)
-        box('glass', west-3.53, axis+side*18, 2.8, .3, 5.6, 5.6)
-        canopy(west-3.5, axis+side*18, 6.5)
     finish()
+
+
+def lecture_wing(block, side):
+    """C5: open garage below two levels of classrooms. No C4/C6 sun grid."""
+    z0 = block['axis']
+    z, d = z0+side*(outer+wall)/2, outer-wall
+    facade = z0+side*outer
+    mid, w = (west+end)/2, end-west
+    h = block['levels']*pitch
+    title = '北排' if side < 0 else '南排'
+    section(title+' / 浅色窗墙 · 0431 0435')
+    for i in (1, 2):
+        y = i*pitch
+        for edge in (facade, z0+side*wall):
+            # Deep window reveals with metal frames and a high transom.
+            box('stone', mid, edge, y+1, w, .88, 2)
+            box('stone', mid, edge, y+pitch-.61, w, .88, 1.22)
+            box('glass', mid, edge, y+4.1, w, .12, 4.4)
+            box('steel', mid, edge, y+5, w, .3, .16)
+            for j in range(19):
+                x = west+(j+.5)*w/19
+                box('steel', x, edge, y+4.12, .21, .28, 4.42)
+                box('stone', west+j*w/19, edge, y+pitch/2, 1.42, .98, pitch)
+    for x in (west, end):
+        box('render', x, z, (h+pitch)/2, .8, d, h-pitch)
+        louver(x-.35, z, d*.66, pitch+.82, h-1)
+    for j in (3, 10, 16):
+        x = west+w*j/19
+        box('sill', x, facade, (h+pitch)/2, 5, 1.1, h-pitch)
+        for k in range(6):
+            for s in (-1, 1):
+                box('glass', x+s, facade+side*.59, pitch+1.91+2.18*k, 1.15, .16, 1.08)
+    # Paired recessed entrance volumes and awnings in B11.
+    box('stone', west, z0+side*18.8, 8, 7, 9, 16)
+    for y, height in ((11, 4.4), (2.8, 5.6)):
+        box('glass', west-3.53, z0+side*18, y, .2, 4.6, height)
+    canopy(west-3.5, z0+side*18, 6.5)
+    finish()
+    section(title+' / 内廊与走道')
+    for i in range(1, 4):
+        y = i*pitch
+        box('stone', mid, z0+side*(inner+wall)/2, y, w, wall-inner, .66)
+        if i < 3:
+            rail((block['link'][1]+end)/2, z0+side*(inner+.29), y+.32, end-block['link'][1], False)
+            for j in range(5):
+                box('shade', west+10+j*29, z0+side*(wall-.46), y+2.82, 3.5, .23, 5.2)
+    for i in range(13):
+        box('stone', west+1+i*(w-2)/12, z0+side*(inner+.52), h/2, .92, .92, h)
+    finish()
+    section(title+' / 坡屋面')
+    roof(west, end, z, d, h)
+    box('render', mid, z, h-.08, w, d, .39)
+    finish()
+    # Bay lengths follow the provisional classroom layout used by the cutaway.
+    bays = cfg['lecture']['bays']
+    first = min(b['west'] for b in bays)
+    last = max(b['east'] for b in bays)
+    def project(x):
+        return west+2+(x-first)*(end-west-4)/(last-first)
+    for i in (1, 2):
+        section(title+' / '+str(i+1)+'F 阶梯教室 · 暂估')
+        for bay in bays:
+            high = bay['upper']
+            if bay['row'] != side or (i == 2 and high is None):
+                continue
+            a, b = project(bay['west']), project(bay['east'])
+            y = i*pitch
+            length = b-a
+            span = 2 if i == 1 and high is None else 1
+            box('render', (a+b)/2, z, y, length+2, d, .56)
+            for divider in (a, b):
+                box('stone', divider, z, y+pitch*span/2, .62, d, pitch*span)
+            # The higher side of a hall needs a matching ceiling, not a third-floor slab.
+            box('render', (a+b)/2, z, y+pitch*span-.21, length, d, .37)
+            box('shade', a+.41, z, y+3, .22, 10, 3.5)
+            box('bronze', a+3.4, z, y+1.07, 1.5, 4.7, 1.38)
+            for row in range(10):
+                step = (length-8)/10
+                x = a+6+step*(row+.5)
+                height = .42+row*(.55 if span == 2 else .29)
+                box('sill', x, z, y+height/2, step, d-1, height)
+                for sign_z in (-1, 1):
+                    box('bronze', x-.47, z+sign_z*3.6, y+height+1.12, .87, 4.99, .21)
+                    for t in (-1, 1):
+                        box('steel', x-.47, z+sign_z*3.6+t*2.16, y+height+.54, .21, .21, 1.08)
+                    for j in range(4):
+                        chair = z+sign_z*3.6+(j-1.5)*1.24
+                        box('shade', x+.69, chair, y+height+.66, .45, 1.09, 1.25)
+        finish()
+
+
+def garage(block):
+    z = block['axis']
+    a, b = block['link'][0], end
+    cx = (a+b)/2
+    section('1F 柱网车库 / 柱距与车位暂估')
+    box('sill', cx, z, .08, b-a, 2*outer, .16)
+    for i in range(11):
+        x = a+2+i*(b-a-4)/10
+        box('render', x, z, pitch-.81, 1.18, outer*2, .77)
+        for t in (-1, 1):
+            for depth in (11.6, outer-.87):
+                zz = z+t*depth
+                box('stone', x, zz, pitch/2, 1.38, 1.38, pitch)
+                box('tile', x, zz, 1.14, 1.43, 1.43, 1.98)
+                box('bronze', x, zz, 2.1, 1.49, 1.49, .51)
+    for t in (-1, 1):
+        box('stone', (west+end)/2, z+t*(outer+wall)/2, pitch, end-west, outer-wall, .66)
+        for i in range(21):
+            box('stone', a+5+5.9*i, z+t*21.4, .2, .18, 11.2, .045)
+        for j in range(14):
+            box('render', a+5+j*9, z+t*6.4, .2, 4, .21, .045)
+    finish()
+    section('2F 车库顶花池 / 0433')
+    u, v = cfg['lecture']['garden']
+    center = (u+v)/2
+    box('render', center, z, pitch-.2, v-u, 2*inner, 1.2)
+    box('foliage', center, z, pitch+.54, v-u-1.4, 2*inner-1.4, .42)
+    for t in (-1, 1):
+        box('stone', center, z+t*(inner-.33), pitch+.54, v-u, .62, .52)
+        box('stone', center+t*((v-u)/2-.33), z, pitch+.54, .62, 2*inner, .52)
+        for j in range(9):
+            box('hedge', u+5+11*j, z+t*9, pitch+1.13, 5.6, 2.45, 1.46)
+    for j in range(7):
+        tree(u+7+14*j, z+(-1)**j*5, pitch-.18, .20, 143+j)
+    for x in (u+.28, v-.28):
+        box('sill', x, z, pitch-1.04, .56, 2*inner, 2.85)
+    finish()
+    section('东门厅 / 挑空与山墙 · 0434')
+    # Open truss over the lobby, with a glazed gable rather than a solid attic.
+    h = 3*pitch
+    for s in (-1, 1):
+        box('tile', (east+end)/2, z+s*7.4, h+2.65, east-end+2, 14.8, .5, -s*5.1)
+        for x in (end+.35, east-.35):
+            bar('stone', (x, z, h+4.87), (x, z+s*14.8, h-.23), .52)
+            bar('stone', (x, z, h-.45), (x, z+s*7, h+2.13), .28)
+    for x in (end+.35, east-.35):
+        box('stone', x, z, h-.32, .68, 2*inner, .64)
+        box('stone', x, z, h+2.17, .61, .61, 5.02)
+    for j in range(-6, 7):
+        height = 5.05-abs(j)*.73
+        box('glass', east-.25, z+j*2.03, h+height/2, .18, 2, height)
+    for s in (-1, 1):
+        box('stone', east-.75, z+s*11.6, pitch*1.5, 1.6, 1.8, pitch*3)
+        box('glass', east-.24, z+s*5.6, pitch*1.5, .42, 10.26, pitch*2.86)
+    for n in range(5):
+        box('stone', east, z-10+n*5, pitch*1.5, .72, .63, pitch*3)
+    for y in (pitch, pitch*2):
+        box('stone', east, z, y, .93, 22, .85)
+    finish()
+
 
 
 def court(block, index):
     code, levels, axis = block['code'], block['levels'], block['axis']
     begin(code, ((west+east)/2, axis))
     for side in (-1, 1):
-        wing(block, side)
+        if code == cfg['lecture']['code']:
+            lecture_wing(block, side)
+        else:
+            wing(block, side)
     if block['link']:
         section('院口上跨短廊 / '+('B11' if code == 'C5' else 'A07'))
         a, b = block['link']
@@ -339,14 +488,25 @@ def court(block, index):
     cx = (end+east)/2
     for i in range(levels+1):
         y = i*pitch
-        box('stone', cx, axis, y+.14, east-end, outer*2, .66)
+        if code == 'C5' and 0 < i < levels:
+            for t in (-1, 1):
+                box('stone', cx, axis+t*(outer+6)/2, y+.14, east-end, outer-6, .66)
+                box('stone', cx+t*4, axis, y+.14, 4, 12, .66)
+                rail(cx+t*2.27, axis, y+.47, 12, True)
+                rail(cx, axis+t*6.21, y+.47, 4)
+        elif i == levels and code == 'C5':
+            for t in (-1, 1):
+                box('stone', cx, axis+t*(outer+inner)/2, y+.14, east-end, outer-inner, .66)
+        else:
+            box('stone', cx, axis, y+.14, east-end, outer*2, .66)
         if 0 < i < levels:
             rail(end+.41, axis, y+.43, 2*inner, True)
             if i>1:
                 rail(east-.42, axis, y+.43, 2*outer, True)
             else:
-                landing = 5 if index == 0 else 0
-                for a, b in [(-outer, landing-8), (landing+8, outer)]:
+                landing = (cfg['crossing']['axis'] if code == 'C5'
+                           else cfg['landings'][index//2]['westJoin'])-axis
+                for a, b in [(-outer, landing-4), (landing+4, outer)]:
                     rail(east-.42, axis+(a+b)/2, y+.43, b-a, True)
     for x in (end+.6, east-.6):
         for i in (-33, -25, -13, -6, 6, 13, 25, 33):
@@ -367,6 +527,10 @@ def court(block, index):
             rail(x, z, top+.47, gap, True)
             rail(x, z, pitch+.47, gap, True)
     finish()
+    if code == cfg['lecture']['code']:
+        garage(block)
+        export(code)
+        return
     section('铺地与树池 / A08')
     mid = (west+end)/2
     box('clay', mid, axis, .035, end-west, inner*2, .14)
@@ -419,47 +583,61 @@ def east_block(item):
 
 
 def plaza(item):
-    begin('Deck · 待核实接缝', item['center'])
+    """Two separate stairheads with a gap on each side of the C5 crossing."""
+    begin('Deck · 独立平台与窄廊', item['center'])
     x = item['center'][0]
-    # The stair landings and open column bases are visible. The extent of
-    # the deck between them is an editable hypothesis; never a routing edge.
-    section('架空平台 / 范围暂估')
-    top, bottom = 174, 373
-    box('render', x, (top+bottom)/2, pitch, 42, bottom-top, .88)
-    for j in range(25):
-        box('sill', x, top+2+8*j, pitch+.46, 41, .18, .055)
-    for t in (-1, 1):
-        box('sill', x+t*12.8, (top+bottom)/2, pitch+.46, .47, bottom-top, .05)
-        for z in (196, 241, 316, 340):
-            box('stone', x+t*15, z, pitch+1.08, 4.2, 10, 1.22)
-            box('hedge', x+t*15, z, pitch+1.97, 3.71, 9.52, .83)
-            box('bronze', x+t*12.1, z, pitch+1.1, 1.7, 7.8, .43)
-            for dz in (-3, 3):
-                box('steel', x+t*12.1, z+dz, pitch+.76, 1.18, .49, .65)
-    for edge in (-1, 1):
-        for j in range(17):
-            z = top+3+j*12
-            box('stone', x+edge*18, z, pitch/2, 1.6, 1.6, pitch)
-            box('stone', x+edge*18, z, pitch-1, 3, 3, 1.35)
-        for lo, hi in ([(190, 257), (273, 345), (361, bottom)] if edge<0 else
-                       [(top, 206), (222, 276), (292, 357)]):
-            rail(x+edge*20.68, (lo+hi)/2, pitch+.44, hi-lo, True)
-    finish()
-    section('东西接点 / 示意')
-    for side in (-1, 1):
-        for block in (cfg['blocks'] if side < 0 else cfg['frontages'][:3]):
-            if side < 0:
-                a, b = east, x-21
-                z = min(max(top+8, block['axis']), bottom-8)
-            else:
-                a, b = x+21, block['center'][0]-block['size'][0]/2
-                z = min(block['center'][1], bottom-8)
-            box('stone', (a+b)/2, z, pitch, b-a, 16, .86)
+    half = cfg['landingWidth']/2
+    left, right = x-half, x+half
+    # A single transverse span at each pair of buildings. Do not extend a
+    # continuous floor between the stairheads. Keep the ground lanes clear.
+    def span(a, b, z, width, covered=False):
+        mid = (a+b)/2
+        box('stone', mid, z, pitch, b-a, width, .82)
+        count = max(1, ceil((b-a)/14))
+        for t in (-1, 1):
+            zz = z+t*(width/2-.38)
+            rail(mid, zz, pitch+.41, b-a)
+            for i in range(count):
+                xx = a+min(11.2,(b-a)*.69)+i*(b-a)/count
+                if xx>b-.5:
+                    continue
+                h = 2*pitch if covered else pitch
+                box('stone', xx, zz, h/2, .92, .92, h)
+            if covered:
+                box('tile', mid, z+t*width/4, 2*pitch+.92, b-a, width/2+1, .36, -t*1.77)
+                box('stone', mid, zz, 2*pitch, b-a, .81, .84)
+        if covered:
+            box('tile', mid, z, 2*pitch+1.89, b-a, .53, .42)
+
+    for index, landing in enumerate(cfg['landings']):
+        top, bottom = landing['north'], landing['south']
+        side = landing['side']
+        edge = top if side<0 else bottom
+        back = bottom if side<0 else top
+        section('北侧平台 / 0437' if side<0 else '南侧平台 / 0427')
+        box('render', x, (top+bottom)/2, pitch, 2*half, bottom-top, .88)
+        for i in range(1, 7):
+            box('sill', x, top+i*(bottom-top)/7, pitch+.45, 2*half-.2, .12, .045)
+        # A full transverse railing marks the end of each landing.
+        zz = back+.24*side
+        rail(x, zz, pitch+.45, 2*half)
+        for j in range(20):
             for t in (-1, 1):
-                rail((a+b)/2, z+t*7.74, pitch+.41, b-a)
-                box('stone', (a+b)/2+3, z+t*7, pitch/2, 1.15, 1.15, pitch)
-    finish()
-    for side, edge in ((-1, top), (1, bottom)):
+                xx = left+(j+.5)*half/10
+                bar('steel', (xx-t, zz, pitch+.59), (xx+t, zz, pitch+2.26), .075)
+        for dx, key in [(.3-half, 'westJoin'), (half-.3, 'eastJoin')]:
+            zz = landing[key]
+            for u, v in [(top, zz-4), (zz+4, bottom)]:
+                if v-u > .25:
+                    rail(x+dx, (u+v)/2, pitch+.43, v-u, True)
+            for j in range(4):
+                box('stone', x+dx*.86, top+2+j*(bottom-top-4)/3, pitch/2, 1.61, 1.61, pitch)
+        building = cfg['frontages'][index*2]
+        target = building['center'][0]-building['size'][0]/2
+        span(east, left, landing['westJoin'], 8)
+        span(right, target, landing['eastJoin'], 8, True)
+        finish()
+
         section('北阶 / B07 C01' if side < 0 else '南阶 / B02')
         for j in range(24):
             h = (pitch+.44)*(24-j)/24
@@ -475,6 +653,17 @@ def plaza(item):
                 box('render', xx+t*2.55, edge+side*(i*2+1), h/2, 4, 2, h)
                 box('hedge', xx+t*2.55, edge+side*(i*2+1), h+.55, 4.3, 2.28, 1.3)
         finish()
+    section('中间独立横廊 / 0428 0436 · 接点暂估')
+    building = cfg['frontages'][1]
+    span(east, building['center'][0]-building['size'][0]/2,
+         cfg['crossing']['axis'], cfg['crossing']['width'], True)
+    finish()
+    section('下沉院落与绿化 / 0430 0432')
+    for j, z in enumerate((235, 322)):
+        for t in (-1, 1):
+            tree(x+t*8, z+t*4, .3, 1.78, 400+j*2+t)
+            box('hedge', x+t*8, z+t*4, 1.1, 10, 6, 2.1)
+    finish()
     export('deck')
 
 
@@ -614,7 +803,12 @@ def study(folder):
         box('path', x, 262, -.22, 7, 277, .22)
     for z in (145, 309):
         box('path', 342, z, -.23, 177, 7, .22)
-    box('path', 281, 273, -.164, 52, 273, .16)
+    for z in (178, 370):
+        box('path', 281, z, -.164, 52, 76, .16)
+    for x in (260, 302):
+        box('path', x, 272, -.18, 6, 125, .16)
+    for z in (219, 267, 291, 334):
+        box('path', 288, z, -.19, 75, 6, .16)
     box('path', 168, 265, -.26, 169, 249, .22)
     box('path', -12, 353, -.01, 68, 27, .06)
     # The river bends southwest beneath the avenue.
@@ -662,6 +856,12 @@ def study(folder):
         return obj
 
     views = {
+        'garden': camera('0433 · 二楼花池', (230, 265, 11.9), (157, 265, 11.4), 19),
+        'garage': camera('C5 一楼车库', (79, 265, 3.15), (154, 265, 3.2), 25),
+        'split': camera('两端平台 / 东南', (592, 470, 422), (259, 274, 7), ortho=402),
+        'lecture': camera('阶梯教室 · 暂估', (182, 238, 16.15), (145, 238, 10.7), 21),
+        'landing': camera('0427 · 南侧平台收口', (296, 365, 11.65), (239, 328, 17.6), 20),
+        'north': camera('0437 · 北侧平台收口', (264, 182, 11.65), (346, 228, 18), 20),
         'overview': camera('C组团 / 西南鸟瞰', (-96, 787, 470), (244, 264, 8), ortho=532),
         'gate': camera('二号门至C组团', (-800, 892, 683), (33, 265, 7), ortho=891),
         'a07': camera('A07 · 学行楼', (39, 353, 3.2), (126, 353, 20), 23),
@@ -673,6 +873,15 @@ def study(folder):
         'south': camera('南阶与商学院', (592, 711, 214), (249, 317, 15), ortho=403),
         'plan': camera('平面 · 上北', (228, 265, 700), (228, 265, 0), ortho=565),
     }
+    # Study lights only. No lamps or textures are needed by the web renderer.
+    for x, z, y, energy, width in [(153, 238, 21, 4000, 11), (172, 238, 21, 3800, 11),
+                                    (122, 265, 6.1, 580, 9), (160, 265, 6.1, 530, 9),
+                                    (198, 265, 6.1, 530, 9)]:
+        data = bpy.data.lights.new('顶灯', 'AREA')
+        data.energy, data.size = energy, width
+        lamp = bpy.data.objects.new('顶灯', data)
+        cameras.objects.link(lamp)
+        lamp.location = vec(x, z, y)
     light = bpy.data.lights.new('西南日照', 'SUN')
     light.energy, light.angle = 3.1, .12
     light.color = (1, .927, .82)
@@ -685,7 +894,7 @@ def study(folder):
     world.node_tree.nodes['Background'].inputs[1].default_value = .72
     scene.world = world
     scene.render.engine = 'CYCLES'
-    scene.cycles.samples = 18
+    scene.cycles.samples = 12
     scene.cycles.max_bounces = 3
     scene.cycles.use_denoising = False
     scene.view_settings.look = 'AgX - Medium High Contrast'
@@ -702,7 +911,7 @@ def study(folder):
                 view.region_3d.view_perspective = 'CAMERA'
     note = bpy.data.texts.new('说明.txt')
     note.write('石湖教学组团 · A/B/C 实拍推演\n北为 +Y，东为 +X，Z 为高度。按校园示意坐标建模，尺寸不可用作实测。\n'
-               '隐藏 Deck 集合可去除平台假设。C5/C6 院口横廊和东侧楼间低廊分别建模。\n'
+               '南北台阶不贯通。C5 首层车库、二层花池与挑空门厅单独分组。阶梯教室数量、挑空与座位均为示意。\n'
                '机位为近似复拍视角。院系牌文字按实拍，挂靠楼号待核。场地仅辅助比对。\n')
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=str(folder/'shihu-abc.blend'), compress=True)

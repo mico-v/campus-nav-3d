@@ -7,6 +7,7 @@
  * 2. 所有房间多边形顶点均严格落在对应建筑真实 `footprint` 内部且互不重叠，通过 `collectIndoorValidationErrors` 零错误校验。
  * 3. 当用户或编辑器在 `packs/` 中已为某栋楼手工保存了更多自定义楼层时，优先保留用户编辑结果。
  */
+import courts from './teaching-courts.json'
 import { applyLibraryPlan } from './libraryPlan'
 import { addClassroomDraft, campusNames } from './shihu'
 import type { Building, CampusData } from './campusData'
@@ -19,6 +20,17 @@ const rect = (x1: number, z1: number, x2: number, z2: number): Point[] => [
   [x2, z2],
   [x1, z2],
 ]
+
+// Preserve the editable snapshot coordinates. Both Blender and the public
+// floor plan project these bays onto the two surveyed classroom wings.
+function lectureRooms(level: 'lower' | 'upper'): CampusRoom[] {
+  return courts.lecture.bays.flatMap(bay => {
+    const number = bay[level]
+    if (number === null) return []
+    const polygon = bay.row < 0 ? rect(bay.west,261,bay.east,281) : rect(bay.west,289,bay.east,306)
+    return [{ id:'c5-'+number, name:'C5-'+number+' 阶梯教室', aliases:['C5'+number], kind:'classroom', polygon }]
+  })
+}
 
 export const M5A_DEMO_BUILDING_FIELDS: Record<string, Partial<Building>> = {
   'place-03': {
@@ -170,49 +182,30 @@ export const M5A_DEMO_BUILDING_FIELDS: Record<string, Partial<Building>> = {
   },
 
   'place-32': {
-    info: 'C5 教学楼：中轴教学组团核心楼宇，承担理工与外语公共课教学及院系社团晚间研讨。',
+    info: '学思楼一楼为车库，楼上以阶梯教室为主。教室编号、挑空和门点为示意。实拍所见的两端台阶不贯通。车库不作步行入口。',
     floors: [
       {
         level: 0,
         name: '1F',
         height: 4.4,
         rooms: [
-          { id: 'c5-101', name: 'C5-101 教室', aliases: ['C5101'], kind: 'classroom', polygon: rect(102, 261, 142, 281) },
-          { id: 'c5-102', name: 'C5-102 教室', aliases: ['C5102'], kind: 'classroom', polygon: rect(146, 261, 186, 281) },
-          { id: 'c5-103', name: 'C5-103 教室', aliases: ['C5103'], kind: 'classroom', polygon: rect(190, 262, 226, 281) },
-          { id: 'c5-104', name: 'C5-104 大教室', aliases: ['C5104'], kind: 'classroom', polygon: rect(102, 289, 160, 306) },
-          { id: 'c5-105', name: 'C5-105 大教室', aliases: ['C5105'], kind: 'classroom', polygon: rect(166, 289, 226, 307) },
-        ],
-        portals: [
-          { id: 'c5-east-entrance', kind: 'entrance', at: [229, 285] },
-          { id: 'c5-west-door', kind: 'door', at: [99, 283] },
+          { id: 'c5-garage', name: 'C5 一层车库', aliases: ['学思楼车库', 'C5车库'], kind: 'service', polygon: rect(119, 262, 224, 306) },
         ],
       },
       {
         level: 1,
         name: '2F',
         height: 4.2,
-        rooms: [
-          { id: 'c5-201', name: 'C5-201 教室', aliases: ['C5201'], kind: 'classroom', polygon: rect(102, 261, 142, 281) },
-          { id: 'c5-202', name: 'C5-202 教室', aliases: ['C5202'], kind: 'classroom', polygon: rect(146, 261, 186, 281) },
-          { id: 'c5-203', name: 'C5-203 教室', aliases: ['C5203'], kind: 'classroom', polygon: rect(190, 262, 226, 281) },
-          { id: 'c5-204', name: 'C5-204 自习室', aliases: ['C5204'], kind: 'study', polygon: rect(102, 289, 160, 306) },
-          { id: 'c5-205', name: 'C5-205 自习室', aliases: ['C5205'], kind: 'study', polygon: rect(166, 289, 226, 307) },
-        ],
+        rooms: lectureRooms('lower'),
       },
       {
         level: 2,
         name: '3F',
         height: 4.2,
-        rooms: [
-          { id: 'c5-301', name: 'C5-301 外语听说室', aliases: ['C5301'], kind: 'lab', polygon: rect(102, 261, 160, 281) },
-          { id: 'c5-302', name: 'C5-302 创新研讨室', aliases: ['C5302'], kind: 'study', polygon: rect(166, 262, 226, 281) },
-          { id: 'c5-303', name: 'C5-303 课程设计室', aliases: ['C5303'], kind: 'study', polygon: rect(102, 289, 226, 306) },
-        ],
+        rooms: lectureRooms('upper'),
       },
     ],
-    facilities: ['多媒体教室', '外语听说实验室', '创新研讨室'],
-    entrance: { level: 0, name: '东侧步道主入口', position: [229, 285] },
+    facilities: ['一层车库', '阶梯教室', '二层花池', '挑空门厅'],
   },
 
   'place-40': {
@@ -280,9 +273,7 @@ export const M5A_DEMO_CONNECTORS: FloorConnector[] = [
   // 院士楼 1F <-> 2F <-> 3F
   { id: 'acad-lift-0-1', kind: 'elevator', from: { building: 'place-07', level: 0 }, to: { building: 'place-07', level: 1 }, position: [700, 580] },
   { id: 'acad-lift-1-2', kind: 'elevator', from: { building: 'place-07', level: 1 }, to: { building: 'place-07', level: 2 }, position: [700, 580] },
-  // C5 教学楼 1F <-> 2F <-> 3F
-  { id: 'c5-stairs-0-1', kind: 'stairs', from: { building: 'place-32', level: 0 }, to: { building: 'place-32', level: 1 }, position: [224, 285] },
-  { id: 'c5-stairs-1-2', kind: 'stairs', from: { building: 'place-32', level: 1 }, to: { building: 'place-32', level: 2 }, position: [224, 285] },
+  // C5 has no confirmed pedestrian stair landing. Never route through the garage.
   // 音乐厅 1F <-> 2F
   { id: 'music-stairs-0-1', kind: 'stairs', from: { building: 'place-40', level: 0 }, to: { building: 'place-40', level: 1 }, position: [562, 667] },
 ]

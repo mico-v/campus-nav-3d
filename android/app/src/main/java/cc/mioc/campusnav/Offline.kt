@@ -4,7 +4,8 @@ import androidx.compose.ui.geometry.Offset
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class Court(val wings: List<List<Offset>>, val spine: List<Offset>)
+data class Court(val wings: List<List<Offset>>, val spine: List<Offset>,
+                 val garden: List<Offset> = emptyList())
 
 data class Place(val id: String, val name: String, val kind: String, val center: Offset,
                  val outline: List<Offset>, val terms: List<String>,
@@ -48,7 +49,7 @@ fun parseCampus(json: String): Campus = JSONObject(json).run {
                     optJSONArray("extraOutline")?.line().orEmpty(), optJSONArray("overhead")?.line().orEmpty(),
                     optJSONArray("lobby")?.line().orEmpty(), optString("caption"),
                     optJSONObject("court")?.run {
-                        Court(shapes("wings"), getJSONArray("spine").line())
+                        Court(shapes("wings"), getJSONArray("spine").line(), optJSONArray("garden")?.line().orEmpty())
                     })
             }
         }

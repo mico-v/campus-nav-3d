@@ -51,11 +51,13 @@ function courtDraft(data: CampusData, b: Building, name: string, target: number,
   return legs
 }
 
-// Only the three authored east-west classroom templates have a known corridor.
+// C4 and C6 retain provisional room and corridor previews.
 // A custom plan or a missing stair landing must never inherit this route.
 export function indoorDraft(data: CampusData, b: Building, name: string): DraftLeg[] {
   const hall = corridors[b.id]
-  if (!hall || b.indoorSource !== 'draft' || !name) return []
+  // No walking entrance or stairs have been surveyed in C5. Its ground
+  // floor is a garage, not the corridor used by the other two templates.
+  if (!hall || b.indoorSource !== 'draft' || !name || b.id === 'place-32') return []
   const floor = b.floors?.find(f => f.rooms?.some(r => r.name === name))
   const room = floor?.rooms?.find(r => r.name === name)
   const polygon = room?.polygon

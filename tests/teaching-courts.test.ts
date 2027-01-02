@@ -10,7 +10,8 @@ import dims from '../src/data/teaching-courts.json'
 import { indoorDraft } from '../src/navigation/indoor-route'
 import { planRoute } from '../src/navigation/route'
 import { pointInWorldPolygon as inside, type WorldPoint } from '../src/scene/displayRules'
-import { resolveIndoorFloorPlan } from '../src/scene/indoorModel'
+import { buildIndoorCutaway, resolveIndoorFloorPlan } from '../src/scene/indoorModel'
+import { buildingFields } from '../src/ui/detail-fields'
 import { teachingShell } from '../src/scene/teachingCourts'
 
 const { data } = await loadMapCampus('shihu')
@@ -22,11 +23,12 @@ const hits = (x:number, z:number, y:number, distance:number) =>
   new Raycaster(new Vector3(x,y,z),new Vector3(0,-1,0),0,distance).intersectObjects(shells)
 
 describe('C4–C6 合院', () => {
-  it('keeps six parallel bars, three open courts and a continuous eastern gallery at all shared levels', () => {
+  it('keeps six parallel bars, two open courts and one raised garden and a continuous eastern gallery at all shared levels', () => {
     expect(group.flatMap(b => b.court!.wings)).toHaveLength(6)
     for (const b of group) {
       const [x,z] = b.position
-      expect(hits(x,z,50,48)).toHaveLength(0)
+      expect(hits(x,z,50,39)).toHaveLength(0)
+      expect(hits(x,z,50,48).length > 0).toBe(!!b.court!.garden)
       for (const sign of [-1,1]) {
         expect(hits(x,z+sign*27,50,46).length).toBeGreaterThan(0)
         for (let level=1; level < b.floors!.length; level++) {
@@ -59,11 +61,12 @@ describe('C4–C6 合院', () => {
       if (gallery) {
         const x = (gallery[0][0]+gallery[1][0])/2
         expect(hits(x,z,6,5)).toHaveLength(0)
-        expect(inside([x,z],b.footprint!)).toBe(false)
+        // The garage floor extends under C5's bridge. C6 opens to paving.
+        expect(inside([x,z],b.footprint!)).toBe(!!b.court!.garden)
         for (const f of b.floors!.slice(1)) {
           expect(hits(x,z,dims.storey*f.level+2,2).length).toBeGreaterThan(0)
           expect(inside([x,z],f.footprint!)).toBe(true)
-          expect(inside(b.position,f.openings![0])).toBe(true)
+          expect(f.openings!.some(ring => inside(b.position,ring))).toBe(!b.court!.garden || f.level > 1)
         }
       }
       for (const dz of [-44,44]) {
@@ -74,6 +77,33 @@ describe('C4–C6 合院', () => {
         expect(inside([dims.west+5,z],f.footprint!)).toBe(false)
         expect(inside([dims.east-5,z],f.footprint!)).toBe(true)
       }
+    }
+  })
+
+  it('models the C5 garage, garden, lecture tiers and two double-height openings separately', () => {
+    const b = group[1]
+    expect(planRoute(data,index('place-02'),index(b.id)).route?.geometry.at(-1)).toEqual(b.court!.approach)
+    const [garage, second, third] = b.floors!
+    expect(buildingFields(data,b)).toMatchObject({entrance:'步行入口待核验',entranceLevel:null})
+    expect(garage.rooms?.map(r => r.id)).toEqual(['c5-garage'])
+    expect(second.rooms).toHaveLength(5)
+    expect(third.rooms).toHaveLength(3)
+    expect(b.floors!.every(f => !f.portals?.length)).toBe(true)
+    expect(data.connectors?.some(c => c.from.building === b.id || c.to.building === b.id)).toBe(false)
+    expect(data.pois.filter(p => /^c5-10/.test(p.id))).toEqual([])
+    for (const f of b.floors!) {
+      const plan = resolveIndoorFloorPlan(data,index(b.id),f.level)!
+      const cutaway = buildIndoorCutaway(plan)
+      expect(cutaway.roomMeshes.filter(m=>m.userData.role==='indoor-room')).toHaveLength(f.rooms!.length)
+      expect(cutaway.group.children.some(c => c.userData.role === (f.level ? 'lecture-tiers' : 'garage-bays'))).toBe(true)
+      if (f.level) expect(plan.openings.some(r => inside([238,265],r))).toBe(true)
+    }
+    for (const r of second.rooms!) {
+      const [[x,z],,[u,v]] = r.polygon!
+      const center: WorldPoint = [(x+u)/2,(z+v)/2]
+      const tall = ['c5-202','c5-204'].includes(r.id)
+      expect(third.openings!.some(p=>inside(center,p))).toBe(tall)
+      expect(third.rooms!.some(r=>inside(center,r.polygon!))).toBe(!tall)
     }
   })
 
@@ -101,6 +131,10 @@ describe('C4–C6 合院', () => {
         for (const core of plan.cores) expect(inside(core.at,b.court!.void)).toBe(false)
         for (const room of f.rooms!) {
           const legs = indoorDraft(data,b,room.name)
+          if (b.court!.garden) {
+            expect(legs,room.name).toEqual([])
+            continue
+          }
           expect(legs,room.name).toHaveLength(f.level+1)
           for (const {points} of legs) {
             for (let i=1;i<points.length;i++) {
@@ -143,6 +177,23 @@ describe('实拍模型与远景切换', () => {
       expect(down.intersectObjects(models)[0].point.y).toBeCloseTo(dims.sharedLevels*dims.storey+.51,1)
       down.ray.origin.x = 106
       expect(down.intersectObjects(models)).toHaveLength(0)
+    }
+  })
+
+  it('has two separate stair landings with no continuous slab on either side of the narrow C5 bridge', async () => {
+    const raw = readFileSync('public/models/shihu/courts/deck.glb')
+    const {scene} = await new GLTFLoader().parseAsync(new Uint8Array(raw).buffer,'')
+    const [x,z] = dims.landmarks.find(l=>l.code==='deck')!.center
+    scene.position.set(x,0,z)
+    scene.updateMatrixWorld(true)
+    const section = (axis:number) => new Raycaster(new Vector3(x,50,axis),new Vector3(0,-1,0),0,46)
+      .intersectObject(scene).map(hit=>hit.point.y)
+    for (const axis of [188,278,355]) {
+      expect(section(axis).some(y=>Math.abs(y-dims.storey)<.6)).toBe(true)
+    }
+    // Tree crowns overhang the court. Only test structural surfaces at deck height.
+    for (const axis of [224,245,266,291,308,330]) {
+      expect(section(axis).filter(y=>Math.abs(y-dims.storey)<1)).toEqual([])
     }
   })
 

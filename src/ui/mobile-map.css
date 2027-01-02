@@ -1,6 +1,17 @@
 /* The camera, compact place panel and controls occupy separate grid rows. */
 .mobile-place, .mobile-action, .room-picker, #restore-place { display: none; }
 
+/* Leave the full width available for the long teaching wings on desktop. */
+@media (min-width: 960px) {
+  .floor-overview:not(.expanded) { width: auto; max-width: 320px; }
+  .floor-overview:not(.expanded) .dc-body { display: none; }
+  .floor-overview .dc-head { align-items: center; }
+  .floor-overview #place-more {
+    display: block; flex: none; margin-left: auto; padding: 8px 12px;
+    border: 0; border-radius: 10px; background: var(--primary-soft); color: var(--primary);
+  }
+}
+
 @media (max-width: 959px) {
   #app:has(> .map-pane) {
     --top-safe: env(safe-area-inset-top, 0px);

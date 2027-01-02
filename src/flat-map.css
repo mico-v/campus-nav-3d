@@ -182,7 +182,9 @@ html[data-theme=dark] .sports-plan path { stroke:#b7d5cf; }
 .flat-buildings .lobby { fill: var(--accent); fill-opacity: .65; stroke-width: 1; }
 .flat-buildings .terrace { fill: none; stroke-width: 1.2; }
 
+.flat-landings { fill: var(--accent); fill-opacity: .12; stroke: var(--accent); stroke-opacity: .65; stroke-width: 1.1; }
 .flat-buildings .teaching-court { stroke-width: 1.2; }
 .teaching-court .gallery { fill: var(--accent); fill-opacity: .3; }
+.teaching-court .court-garden { fill: #81a970; stroke-width: .6; }
 .teaching-court .spine { fill: var(--accent); fill-opacity: .74; stroke-width: .55; }
 .flat-buildings .teaching-court:is(.is-active,:hover) { stroke-width: 1.8; }

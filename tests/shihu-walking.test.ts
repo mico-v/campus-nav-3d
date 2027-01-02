@@ -52,7 +52,7 @@ describe('石湖室外步行预览', () => {
 })
 describe('推测楼层不参与实地路线', () => {
   it('逐层生成楼梯和教室门点，走廊终点在门边', () => {
-    for (const i of [c4,c5,c6]) {
+    for (const i of [c4,c6]) {
       const building = data.buildings[i]
       expect(building.indoorSource).toBe('draft')
       for (const floor of building.floors!) {
@@ -63,6 +63,12 @@ describe('推测楼层不参与实地路线', () => {
       }
     }
     expect(indoorDraft(data,data.buildings[c4],'C4-302 智慧教室').at(-1)?.points.at(-1)).toEqual([154,175])
+  })
+  it('C5 静态样板不借车库或台阶穿楼', () => {
+    const b = data.buildings[c5]
+    for (const floor of b.floors!) {
+      for (const room of floor.rooms!) expect(indoorDraft(data,b,room.name)).toEqual([])
+    }
   })
   it('缺失楼梯或编辑过的正式楼层不能套用样板', () => {
     const b = data.buildings[c4]

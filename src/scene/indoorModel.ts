@@ -11,6 +11,7 @@
  *     保证编辑器新增占位房间也能立即在 3D 剖切中可视化与点选。
  */
 import * as THREE from 'three'
+import { lectureCutaway } from './lectureCutaway'
 import type { Building, CampusData } from '../data/campusData'
 import type { CampusPortal, CampusRoom } from '../../packages/campus-schema/src/index'
 import { buildingPolygon, pointInWorldPolygon } from './displayRules'
@@ -446,7 +447,8 @@ export function buildIndoorCutaway(
     const baseColor = room.picked
       ? roomColors.picked
       : (roomColors[room.kind] ?? roomColors.other)
-    const wallHeight = room.picked ? plan.wallHeight + 0.38 : plan.wallHeight
+    const garage = room.id === 'c5-garage' && !!plan.building.court?.garden
+    const wallHeight = garage ? .15 : room.picked ? plan.wallHeight + 0.38 : plan.wallHeight
 
     // 3a. Recessed interior room floor tile (full polygon for 100% reliable 3D raycast picking)
     const floorPadThickness = 0.14
@@ -526,13 +528,17 @@ export function buildIndoorCutaway(
     labels.push({
       id: room.id,
       text: room.name,
-      badge: ROOM_KIND_LABELS[room.kind] ?? '房间',
+      badge: garage ? '车库' : ROOM_KIND_LABELS[room.kind] ?? '房间',
       kind: 'room',
       roomKind: room.kind,
       worldPosition: [room.center[0], plan.elevationY + wallHeight * 0.55 + 0.35, room.center[1]],
       spanMeters: room.spanMeters,
       picked: room.picked,
     })
+  }
+
+  if (plan.building.court?.garden) {
+    group.add(lectureCutaway(plan,labels,theme === 'dark'))
   }
 
   // 4. Vertical cores: stairs (stepped flights), elevators (glass cab shaft), ramps

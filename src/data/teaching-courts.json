@@ -12,6 +12,23 @@
     { "id": "place-32", "code": "C5", "axis": 265, "levels": 3, "link": [101, 109] },
     { "id": "place-33", "code": "C6", "axis": 353, "levels": 4, "link": [104, 112] }
   ],
+  "lecture": {
+    "code": "C5",
+    "garden": [118, 216],
+    "bays": [
+      { "row": -1, "west": 102, "east": 142, "lower": 201, "upper": 301 },
+      { "row": -1, "west": 146, "east": 186, "lower": 202, "upper": null },
+      { "row": -1, "west": 190, "east": 226, "lower": 203, "upper": 302 },
+      { "row": 1, "west": 102, "east": 160, "lower": 204, "upper": null },
+      { "row": 1, "west": 166, "east": 226, "lower": 205, "upper": 303 }
+    ]
+  },
+  "landingWidth": 42,
+  "landings": [
+    { "side": -1, "north": 174, "south": 209, "westJoin": 184, "eastJoin": 205 },
+    { "side": 1, "north": 337, "south": 373, "westJoin": 353, "eastJoin": 365 }
+  ],
+  "crossing": { "axis": 278, "width": 8 },
   "frontages": [
     { "id": "osm-named-356627225", "code": "C1", "center": [364.063, 214.394], "size": [91.312, 26.6] },
     { "id": "osm-named-356627222", "code": "C2", "center": [366.408, 284.422], "size": [85.133, 30] },

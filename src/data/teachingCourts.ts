@@ -9,6 +9,9 @@ const eastLanding = east - endDepth / 2
 const rect = (x: number, z: number, right: number, bottom: number): Point[] =>
   [[x,z],[right,z],[right,bottom],[x,bottom]]
 
+export const doubleHeightHalls = new Set(config.lecture.bays
+  .filter(b => b.upper === null).map(b => 'c5-'+b.lower))
+
 export interface TeachingCourt {
   axis: number
   code: string
@@ -16,6 +19,7 @@ export interface TeachingCourt {
   wings: Point[][]
   spine: Point[]
   overhead?: Point[]
+  garden?: Point[]
   stairs: Point
   approach: Point
 }
@@ -35,7 +39,7 @@ function frontage(b: Building) {
   const gate = item.code === 'gate'
   const info = gate ? '按校内回望照片重建门卫室和蓝色弧顶雨棚。实际出入规则以现场为准。'
     : item.code === 'C7' ? '南侧可见环境科学与工程学院标牌和内退玻璃门厅。其余立面与高度为示意。'
-    : '格栅外墙与楼梯塔参考实拍。与西侧高台的接点为推测，跨楼通行条件待核。'
+    : '格栅外墙与楼梯塔参考实拍。南北台阶不贯通。窄廊接点及通行条件待核。'
   return { ...b, surveyCode:item.code, height:gate ? 10 : 4*storey, info:b.info || info }
 }
 
@@ -48,16 +52,21 @@ function reshape(b: Building): Building {
   if (!old || b.indoorSource !== 'draft' || !b.floors?.length) return b
   const { code, axis, levels, link } = blocks[i]
   const top = axis - halfDepth, bottom = axis + halfDepth
+  const lecture = code === config.lecture.code
+  const [bedStart,bedEnd] = config.lecture.garden
+  const inset = link?.[0] ?? east-endDepth
+  const entranceEdge = lecture ? inset : east-endDepth
   const footprint: Point[] = [
     ...rect(west,top,east,bottom),
-    [west,axis+courtRadius],[east-endDepth,axis+courtRadius],
-    [east-endDepth,axis-courtRadius],[west,axis-courtRadius],
+    [west,axis+courtRadius],[entranceEdge,axis+courtRadius],
+    [entranceEdge,axis-courtRadius],[west,axis-courtRadius],
   ]
   const first = i === 0 ? top : (blocks[i-1].axis + axis) / 2
   const last = i === blocks.length-1 ? bottom : (axis + blocks[i+1].axis) / 2
   const court: TeachingCourt = {
     axis, code,
-    void: rect(west, axis - courtRadius, east - endDepth, axis + courtRadius),
+    void: rect(west, axis - courtRadius, entranceEdge, axis + courtRadius),
+    garden: lecture ? rect(bedStart,axis-courtRadius,bedEnd,axis+courtRadius) : undefined,
     wings: [rect(west,top,east-endDepth,axis-innerEdge), rect(west,axis+innerEdge,east-endDepth,bottom)],
     spine: rect(east-endDepth,first,east,last),
     overhead: link ? rect(link[0],axis-courtRadius,link[1],axis+courtRadius) : undefined,
@@ -68,34 +77,55 @@ function reshape(b: Building): Building {
   const vertices = b.floors.flatMap(f => f.rooms?.flatMap(r => r.polygon ?? []) ?? [])
   const min = Math.min(...vertices.map(p => p[0])), max = Math.max(...vertices.map(p => p[0]))
   const projectX = (x: number) => west + 2 + (x-min) * (east - endDepth - west - 4) / (max-min)
-  return {
-    ...b, court, footprint, position:[(west+east)/2,axis], size:[east-west,halfDepth*2], height:storey*levels,
-    info: '南北两排阳台朝内，西侧首层敞开。' +
-      (link ? '院口上方有楼内短廊。' : '院口上方结构待核。') +
-      '东侧低廊串联 C4、C5、C6。高台与 C1–C3 的接点为推测，通行条件待核。' +
-      (code === 'C6' ? '西侧院口正对二号门道路。' : ''),
-    entrance: undefined,
-    floors: b.floors.map(f => ({
-      ...f, height:storey,
-      footprint: !link || f.level === 0 ? footprint : [
-        ...rect(west,top,east,bottom),
-        [west,axis+courtRadius],[link[0],axis+courtRadius],
-        [link[0],axis-courtRadius],[west,axis-courtRadius],
-      ],
-      openings: !link || f.level === 0 ? [] : [rect(link[1],axis-courtRadius,east-endDepth,axis+courtRadius)],
-      portals: f.level === 0 ? [-1,1].map(side => ({
+  // The C5 garden is on the garage roof. Its two ends are open to the
+  // ground floor. The gallery one floor higher looks down onto the planting.
+  const floors = b.floors.map(f => {
+    const plate: Point[] = !link || f.level === 0 ? footprint : [
+      ...rect(west,top,east,bottom),
+      [west,axis+courtRadius],[inset,axis+courtRadius],
+      [inset,axis-courtRadius],[west,axis-courtRadius],
+    ]
+    const opening = (a:number,b:number) => rect(a,axis-courtRadius,b,axis+courtRadius)
+    const openings = !link || !f.level ? [] : lecture && f.level === 1
+      ? [opening(link[1],bedStart),opening(bedEnd,east-endDepth)]
+      : [opening(link[1],east-endDepth)]
+    if (lecture && f.level > 0) openings.push(rect(eastLanding-2,axis-6,eastLanding+2,axis+6))
+    const rooms = f.rooms?.map(room => {
+      if (lecture && f.level === 0) {
+        return { ...room, polygon:rect(inset+1,top+1,east-endDepth-1,bottom-1) }
+      }
+      const ring = room.polygon
+      if (!ring?.length) return room
+      const xs = ring.map(p => projectX(p[0]))
+      const north = ring[0][1] < old.z
+      return { ...room, polygon:rect(Math.min(...xs),north ? top+1 : axis+innerEdge,
+        Math.max(...xs), north ? axis-innerEdge : bottom-1) }
+    })
+    return {
+      ...f, height:storey, footprint:plate, openings, rooms,
+      portals: !lecture && f.level === 0 ? [-1,1].map(side => ({
         id:code.toLowerCase() + (side < 0 ? '-north' : '-south'),
         kind:'entrance' as const, at:[west,axis+side*balcony] as Point,
       })) : [],
-      rooms: f.rooms?.map(room => {
-        const ring = room.polygon
-        if (!ring?.length) return room
-        const xs = ring.map(p => projectX(p[0]))
-        const north = ring[0][1] < old.z
-        return { ...room, polygon:rect(Math.min(...xs),north ? top+1 : axis+innerEdge,
-          Math.max(...xs), north ? axis-innerEdge : bottom-1) }
-      }),
-    })),
+    }
+  })
+  if (lecture) {
+    const upper = floors.find(f => f.level === 2)
+    for (const r of floors.find(f => f.level === 1)?.rooms ?? []) {
+      if (r.polygon && doubleHeightHalls.has(r.id)) {
+        // Retain a structural edge next to the balcony and the facade.
+        const [[x,z],,[u,v]] = r.polygon
+        upper?.openings.push(rect(x+1,z+1,u-1,v-1))
+      }
+    }
+  }
+  return {
+    ...b, court, footprint, position:[(west+east)/2,axis], size:[east-west,halfDepth*2], height:storey*levels,
+    info: lecture ? b.info : '南北两排阳台朝内，西侧首层敞开。' +
+      (link ? '院口上方有楼内短廊。' : '院口上方结构待核。') +
+      '东侧低廊串联 C4、C5、C6。南北台阶不贯通，跨楼通行条件待核。' +
+      (code === 'C6' ? '西侧院口正对二号门道路。' : ''),
+    entrance: undefined, floors,
   }
 }
 

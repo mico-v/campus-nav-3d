@@ -473,22 +473,35 @@ export class CampusScene {
       const animate = options?.animate ?? (this.onFrameRequest !== null)
       const pickedRoom = pickedRoomId ? plan.rooms.find((r) => r.id === pickedRoomId) : undefined
       const compact = this.compactMap
+      // The west recess has extra vertices. Their mean pulls the east
+      // classrooms off screen. Frame the complete outer rectangle instead.
+      const courtDistance = (width:number, depth:number) => {
+        const tanY = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
+        const fitWidth = width / (1.8 * tanY * this.camera.aspect)
+        const fitDepth = depth / (1.8 * tanY)
+        return Math.max(fitWidth,fitDepth,width) + depth * .4
+      }
       if (pickedRoom) {
+        const ring = pickedRoom.polygon
+        const distance = plan.building.court?.garden
+          ? courtDistance(ring[2][0]-ring[0][0],ring[2][1]-ring[0][1])
+          : Math.max(24, Math.min(compact ? Infinity : 72, pickedRoom.spanMeters * 1.95))
         this.frameIndoorTarget(
           pickedRoom.center,
           plan.elevationY + 0.75,
-          Math.max(24, Math.min(compact ? Infinity : 72, pickedRoom.spanMeters * 1.95)),
+          distance,
           plan.principalAngleRad,
           { animate, durationMs: sameFloor ? 540 : 780 },
         )
       } else {
         const hall = plan.building.west?.kind === 'dining' ? plan.building.west : undefined
-        const center = hall?.center ?? polygonCentroid2D(plan.plate)
+        const center = hall?.center ?? (plan.building.court ? plan.building.position : polygonCentroid2D(plan.plate))
         const span = hall ? plan.building.size[0] : polygonSpanMeters(plan.plate)
         this.frameIndoorTarget(
           center,
           plan.elevationY + 0.5,
-          hall ? span*1.42 : isLibraryPlan(plan.building) ? span * (compact ? 1.35 : 1.1) : compact ? Math.max(40, span * 1.5)
+          plan.building.court ? courtDistance(...plan.building.size)
+            : hall ? span*1.42 : isLibraryPlan(plan.building) ? span * (compact ? 1.35 : 1.1) : compact ? Math.max(40, span * 1.5)
             : Math.min(180, Math.max(40, span * 1.08)),
           plan.principalAngleRad,
           { animate, durationMs: sameFloor ? 520 : 800 },
@@ -585,6 +598,7 @@ export class CampusScene {
       this.indoorGroup.remove(child)
       child.traverse((node) => {
         if (node instanceof THREE.Mesh || node instanceof THREE.Line) {
+          if (node instanceof THREE.InstancedMesh) node.dispose()
           node.geometry.dispose()
           const mat = node.material
           if (Array.isArray(mat)) mat.forEach((m) => m.dispose())
@@ -1392,6 +1406,9 @@ export class CampusScene {
       A07: [39,4,353, 126,20,353],
       B11: [43,4,265, 120,15,265],
       B04: [206,4,309, 244,10,309],
+      C5G: [78,3.45,265, 152,3.5,265],
+      C5F: [226,11.7,265, 155,12.1,265],
+      DECK: this.compactMap ? [345,308,328, 267,10,273] : [514,255,356, 268,12,322],
       C01: [252,4,112, 310,14,202],
       ABC: this.compactMap ? [199,492,552, 246,12,265] : [26,328,608, 192,12,261],
     }

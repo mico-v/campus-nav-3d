@@ -28,11 +28,24 @@ export function teachingShell(b: Building, dark: boolean) {
   const height = block.levels*storey
   const [north,south] = [court.spine[0][1]-cz,court.spine[2][1]-cz]
   const walk = right+endDepth/2
-  // Red paving and the single row of planters seen from A08.
-  box(mid,0,.06,width,2*courtRadius,.22,'#af8976')
+  // C5 opens onto a garage. Its garden is suspended between the upper galleries.
+  const base = court.garden ? storey : 0
+  if (court.garden) {
+    const [[a,n],,[b,s]] = court.garden
+    const x = (a+b)/2-cx
+    box(x,0,storey,b-a,s-n,1.1,stone)
+    box(x,0,storey+.65,b-a-1,s-n-1,.45,'#7da05a')
+    for (const sign of [-1,1]) {
+      for (let i=0;i<9;i++) box(a-cx+5+i*11,sign*9,storey+1.5,5.7,2.5,1.4,'#386342')
+      for (let i=0;i<=10;i++) {
+        const column = court.overhead![0][0]-cx+2
+        box(column+i*(right-column-2)/10,sign*11.6,storey/2,1.4,1.4,storey,stone)
+      }
+    }
+  } else box(mid,0,.06,width,2*courtRadius,.22,'#af8976')
   for (const side of [-1,1]) {
     const z = side*(halfDepth+wall)/2
-    box(mid,z,height/2,width,depth,height,render)
+    box(mid,z,(height+base)/2,width,depth,height-base,render)
     box(mid,z,height+.14,width+1.4,depth+1.4,.48,stone)
     for (const sign of [-1,1]) {
       const run = depth/2+1
@@ -42,12 +55,12 @@ export function teachingShell(b: Building, dark: boolean) {
       colors.push(tiles)
     }
     const towerX = side>0 ? left+5 : right-7
-    box(towerX,z,(height+storey)/2,13,depth,height+storey,stone)
+    if (!court.garden) box(towerX,z,(height+storey)/2,13,depth,height+storey,stone)
     for (const edge of [wall,halfDepth]) {
       const outer = edge === halfDepth
       const facade = side*edge
       // Windows face both ways. Only the courtyard facade has balconies.
-      for (let i=0; i<block.levels; i++) {
+      for (let i=court.garden ? 1 : 0; i<block.levels; i++) {
         const y = storey*i
         windows.push(new THREE.Matrix4().makeScale(width-7,storey*.58,.42).setPosition(mid,y+storey*.55,facade))
         if (outer) {
@@ -70,7 +83,7 @@ export function teachingShell(b: Building, dark: boolean) {
       }
     }
     // All six west gables are separate. The two C6 ends face Gate 2.
-    box(left-.35,z,height/2,.84,depth*.6,height,render)
+    box(left-.35,z,(height+base)/2,.84,depth*.6,height-base,render)
     for (const end of [-1,1]) {
       box(left-.48,z+end*(depth/2-1.4),height/2,1.12,1.35,height,stone)
     }
@@ -84,7 +97,7 @@ export function teachingShell(b: Building, dark: boolean) {
     }
     for (const z of [-8,8]) box(a+.6,z,height/2,1.2,1.2,height,stone)
   }
-  for (const x of [left+42,left+75,left+108]) {
+  if (!court.garden) for (const x of [left+42,left+75,left+108]) {
     box(x,5,1,5.5,5.5,2,'#936649')
     box(x,5,4,.78,.78,8,'#705040')
   }
@@ -135,13 +148,15 @@ export function teachingShell(b: Building, dark: boolean) {
   glass.userData.role = 'building-window'
   group.add(glass)
 
-  const crowns = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1),new THREE.MeshStandardMaterial({
-    color:dark ? '#2a583f' : '#628f51', roughness:1,
-  }),3)
-  for (let i=0; i<3; i++) {
-    crowns.setMatrixAt(i,new THREE.Matrix4().makeScale(5,6,5).setPosition(left+42+33*i,10,5))
+  if (!court.garden) {
+    const crowns = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1),new THREE.MeshStandardMaterial({
+      color:dark ? '#2a583f' : '#628f51', roughness:1,
+    }),3)
+    for (let i=0; i<3; i++) {
+      crowns.setMatrixAt(i,new THREE.Matrix4().makeScale(5,6,5).setPosition(left+42+33*i,10,5))
+    }
+    group.add(crowns)
   }
-  group.add(crowns)
   group.userData.replacesShell = true
   group.userData.night = dark
   group.userData.detailFile = 'shihu/courts/' + court.code.toLowerCase()

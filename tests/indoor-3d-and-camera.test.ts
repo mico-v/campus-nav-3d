@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
+import { loadMapCampus } from '../src/map-campus'
 import { createDefaultCampusData } from '../src/data/campusData'
 import { collectIndoorValidationErrors } from '../src/data/indoorValidation'
 import {
@@ -125,6 +126,30 @@ describe('CampusScene：深层放大、地面滑动、同场景 3D 剖切与日�
     scene.setOverviewCamera()
     return { scene, data, host, labels }
   }
+
+  it('C5 凹口不改变画面中心，横竖屏均看全每一层的边角', async () => {
+    const { data } = await loadMapCampus('shihu')
+    const idx = data.buildings.findIndex(b => b.id === 'place-32')
+    const host = document.createElement('div')
+    const scene = new CampusScene(host, document.createElement('div'))
+    scene.setDisplayOptions({ showEditorAids:false })
+    scene.setData(data)
+    for (const [w,h] of [[952,788],[393,663],[320,470]]) {
+      Object.defineProperty(host,'clientWidth',{value:w,configurable:true})
+      Object.defineProperty(host,'clientHeight',{value:h,configurable:true})
+      scene.resize()
+      for (const level of [0,1,2]) {
+        const plan = resolveIndoorFloorPlan(data,idx,level)!
+        scene.setIndoorView(idx,level,null,{animate:false,focus:true})
+        scene.camera.updateMatrixWorld(true)
+        expect(scene.controls.target.x).toBeCloseTo(plan.building.position[0],2)
+        for (const [x,z] of plan.plate) {
+          const p = new THREE.Vector3(x,plan.elevationY,z).project(scene.camera)
+          expect(Math.max(Math.abs(p.x),Math.abs(p.y))).toBeLessThan(.96)
+        }
+      }
+    }
+  })
 
   it('解锁 8m 室内级深层放大、鼠标点缩放与水平地面平移，禁止焦点钻入地下', () => {
     const { scene, data } = createTestScene()
