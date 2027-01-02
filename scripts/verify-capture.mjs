@@ -103,8 +103,9 @@ try {
     )
   }
   await p.goto(base + '/survey/index.html#B05')
-  await tap('camera')
-  await get('start').waitFor()
+  await p.locator('#camera[href]').tap()
+  // A visible HTML shell can arrive before the module and the local photo index on Pages.
+  await p.locator('#start:enabled').waitFor()
   await snap('station')
   assert.equal(await get('station').inputValue(), 'B05')
   assert.equal(await get('position').innerText(), '未标记')

@@ -108,3 +108,4 @@ article p{margin:0 0 12px}
 
 #camera {display:flex;align-items:center;justify-content:center;min-height:44px;
   border-radius:11px;background:var(--teal);color:white;font-weight:700;text-decoration:none;margin:8px 0}
+#camera:not([href]) {display:none}

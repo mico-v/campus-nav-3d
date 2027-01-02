@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#f8faf7">
   <meta name="referrer" content="no-referrer">
@@ -18,7 +19,7 @@
 <header>
   <a id="guide" href="./survey/index.html"><svg><use href="#back"/></svg>手册</a>
   <h1>石湖取景器</h1>
-  <button id="album"><svg><use href="#picture"/></svg>照片 <span id="count">0</span></button>
+  <button disabled id="album"><svg><use href="#picture"/></svg>照片 <span id="count">0</span></button>
 </header>
 <main>
   <section id="stage" aria-label="站位地图与取景">
@@ -27,7 +28,7 @@
         <g></g>
         <g id="suggestion" style="display:none"><circle r="15" stroke="#23635d" stroke-dasharray="4 3" stroke-width="2" fill="#fff" fill-opacity=".8"/><path d="M0 -25L-7 -12H7Z" fill="#23635d"/></g>
         <line id="target-line" stroke="#ba4516" stroke-width="2" stroke-dasharray="5 5"/>
-        <circle id="target-dot" r="6" fill="#da5317" stroke="white" stroke-width="2"/>
+        <circle id="target-dot" style="display:none" r="6" fill="#da5317" stroke="white" stroke-width="2"/>
         <g id="marker" style="display:none">
           <g id="ray"><path d="M0 0L-39 -81Q0 -98 39 -81Z" fill="#ff7e35" opacity=".38"/>
             <path d="M0 -46L-11 -16L0 -20L11 -16Z" stroke="white" stroke-width="2" fill="#de591b" stroke-linejoin="round"/></g>
@@ -39,7 +40,7 @@
       </div>
       <div class="north">北<i></i></div>
       <div class="tools"><button id="zoom-in" aria-label="放大">＋</button><button id="zoom-out" aria-label="缩小">−</button><button id="fit" aria-label="回到站位">⛶</button></div>
-      <div id="hint"></div>
+      <div id="hint">正在加载取材地图…</div>
       <a class="credit" target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">示意图 © OpenStreetMap</a>
     </div>
     <div id="media" hidden>
@@ -75,7 +76,7 @@
       <button id="help">如何记录站位和朝向？</button>
     </div>
     <div id="controls">
-      <div id="idle"><button id="import"><svg><use href="#picture"/></svg>导入照片</button><button id="start" class="primary"><svg><use href="#lens"/></svg>开启相机</button></div>
+      <div id="idle"><button disabled id="import"><svg><use href="#picture"/></svg>导入照片</button><button disabled id="start" class="primary"><svg><use href="#lens"/></svg>开启相机</button></div>
       <div id="live" hidden><button id="recent">已拍照片</button><button id="shutter" disabled aria-label="拍照并保存"><i></i></button><button id="finish">完成</button></div>
       <div id="edit" hidden><button id="cancel">取消</button><button id="remove">删除</button><button id="save" class="primary">保存修改</button></div>
     </div>
